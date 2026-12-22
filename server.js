@@ -1764,7 +1764,14 @@ app.get('/manifest.webmanifest', (req, res) => {
     ]
   });
 });
-app.use(express.static(path.join(ROOT, 'public'), { maxAge: '1h', index: false }));
+app.use(express.static(path.join(ROOT, 'public'), {
+  maxAge: '1h',
+  index: false,
+  /* HTML/CSS/JS لازم يتأكدوا من السيرفر كل مرة عشان أي تحديث يوصل للمستخدم فورًا */
+  setHeaders: function (res, filePath) {
+    if (/\.(html|css|js|webmanifest)$/i.test(filePath)) res.setHeader('Cache-Control', 'no-cache');
+  }
+}));
 app.get('/healthz', (req, res) => res.json({ ok: true, up: process.uptime() }));
 app.get('*', (req, res) => {
   if (req.path.startsWith('/api/')) return res.status(404).json({ error: 'not found' });
