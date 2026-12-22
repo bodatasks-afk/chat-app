@@ -98,13 +98,10 @@
   var navStack = [];
   var exitAsked = false;
   function navPush(kind, close) {
-    try { history.pushState({ nav: kind }, ''); } catch (e) { return; }
-    navStack.push({ kind: kind, close: close, done: false });
+    navStack.push({ kind: kind, close: close });
   }
   function navCancel() {
-    if (!navStack.length) return;
-    navStack[navStack.length - 1].done = true;
-    try { history.back(); } catch (e) { navStack.pop(); }
+    navStack.pop();
   }
   /* بنحافظ على نقطة أمان في الهيستوري عشان الرجوع ما يخرجش من التطبيق */
   function navGuard() {
@@ -137,8 +134,8 @@
   window.addEventListener('popstate', function () {
     if (navStack.length) {
       var it = navStack.pop();
-      if (it.done) return;
       try { it.close(); } catch (e) {}
+      navGuard();
       return;
     }
     askExit();
@@ -166,12 +163,35 @@
       .then(function (r) {
         return r.json().catch(function () { return {}; }).then(function (j) {
           if (!r.ok) {
-            if (r.status === 401 && S.token) { logoutLocal(); }
-            throw new Error(j.error || 'حصلت مشكلة');
+            var err = new Error(j.error || 'حصلت مشكلة');
+            err.status = r.status;
+            if (r.status === 401 && S.token) { err.auth = true; logoutLocal(); }
+            throw err;
           }
           return j;
         });
       });
+  }
+
+  /* إعادة المحاولة لو الشبكة قطعت (مش بنسجل خروج بسبب النت) */
+  function apiRetry(path, tries) {
+    tries = tries || 1;
+    return api(path).catch(function (e) {
+      if (e && e.auth) throw e;
+      if (tries <= 1) throw e;
+      return new Promise(function (res) { setTimeout(res, 2500); }).then(function () { return apiRetry(path, tries - 1); });
+    });
+  }
+
+  /* كاش محلي لآخر قايمة محادثات — بتظهر فورًا حتى لو السيرفر نايم */
+  function saveChatsCache() {
+    try { localStorage.setItem('chatsCache', JSON.stringify({ at: Date.now(), chats: (S.chats || []).slice(0, 60) })); } catch (e) {}
+  }
+  function readChatsCache() {
+    try {
+      var raw = JSON.parse(localStorage.getItem('chatsCache') || 'null');
+      return raw && raw.chats ? raw.chats : null;
+    } catch (e) { return null; }
   }
 
   /* ---------- الشخصية ---------- */
@@ -277,7 +297,9 @@
   function boot() {
     if (!S.token) { showAuth(); hideSplash(); return Promise.resolve(); }
     navGuard();
-    return api('/api/me')
+    var cached = readChatsCache();
+    if (cached && cached.length && !S.chats.length) { S.chats = cached; }
+    return apiRetry('/api/me', 5)
       .then(function (r) {
         S.me = r.user;
         applyConfig(r.config);
@@ -298,9 +320,13 @@
         }
         if (S.chat) openChat(S.chat.id, true);
       })
-      .catch(function () {
-        logoutLocal();
+      .catch(function (e) {
         hideSplash();
+        if (e && e.auth) { logoutLocal(); return; }
+        /* مشكلة شبكة أو السيرفر صاحي لسه — منسجلش خروج ولا نمسح المحادثات */
+        if (!S.chats.length) { var c = readChatsCache(); if (c) { S.chats = c; renderChats(); } }
+        toast('مش قادر أوصل للسيرفر — بجرب تاني…');
+        setTimeout(function () { if (S.token) boot(); }, 5000);
       });
   }
   function hideSplash() {
@@ -308,9 +334,14 @@
   }
 
   function loadChats() {
-    return api('/api/chats').then(function (r) {
-      S.chats = r.chats;
+    return apiRetry('/api/chats', 3).then(function (r) {
+      S.chats = r.chats || [];
+      saveChatsCache();
       renderChats();
+    }).catch(function (e) {
+      if (e && e.auth) throw e;
+      var c = readChatsCache();
+      if (c && c.length) { S.chats = c; renderChats(); }
     });
   }
 
@@ -383,7 +414,11 @@
     }).then(function () {
       return api('/api/chats/' + id + '/messages');
     }).then(function (r) {
-      S.messages = r.messages;
+      S.messages = r.messages || [];
+      S.oldestId = S.messages.length ? S.messages[0].id : null;
+      S.hasMore = S.messages.length >= 40;
+      S.loadingOlder = false;
+      S.chatOpenedAt = Date.now();
       S.reply = null;
       renderReplyBar();
       renderMessages();
@@ -541,6 +576,26 @@
     el.classList.add('msg--hl');
     setTimeout(function () { el.classList.remove('msg--hl'); }, 1800);
   }
+  /* تحميل رسائل أقدم عند السحب لفوق */
+  function loadOlderMessages() {
+    if (!S.chat || !S.hasMore || S.loadingOlder || !S.oldestId) return;
+    if (Date.now() - (S.chatOpenedAt || 0) < 700) return;
+    S.loadingOlder = true;
+    var box = $('#messages');
+    var prevH = box.scrollHeight, prevTop = box.scrollTop;
+    api('/api/chats/' + S.chat.id + '/messages?before=' + S.oldestId + '&limit=40').then(function (r) {
+      var older = (r.messages || []).filter(function (m) {
+        return !S.messages.some(function (x) { return x.id === m.id; });
+      });
+      if (!older.length) { S.hasMore = false; return; }
+      S.messages = older.concat(S.messages);
+      S.oldestId = S.messages[0].id;
+      S.hasMore = older.length >= 40;
+      renderMessages();
+      box.scrollTop = box.scrollHeight - prevH + prevTop;
+    }).catch(function () {}).then(function () { S.loadingOlder = false; });
+  }
+
   function renderMessages() {
     var box = $('#messages');
     var html = '';
@@ -1668,6 +1723,9 @@
         // ضغطة على الرسالة بتفتح الخيارات على الموبايل
       }
     };
+    $('#messages').addEventListener('scroll', function () {
+      if (this.scrollTop < 140) loadOlderMessages();
+    });
     $('#messages').addEventListener('contextmenu', function (e) {
       var bubble = e.target.closest('[data-msg]');
       if (!bubble) return;
