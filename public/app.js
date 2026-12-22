@@ -25,7 +25,7 @@
     pins: [],
     stories: [],
     lang: localStorage.getItem('lang') || 'ar',
-    theme: localStorage.getItem('theme') || 'dark',
+    theme: localStorage.getItem('theme') || 'auto',
     filter: 'all'
   };
 
@@ -621,7 +621,11 @@
       '<button class="btn btn--brand btn--sm" id="pf-save">حفظ</button></div>' +
       '<div class="sep"></div>' +
       '<div class="switch"><span>أصوات الإشعارات</span><div class="sw' + (localStorage.getItem('sound') === '0' ? '' : ' is-on') + '" id="pf-sound"></div></div>' +
-      '<div class="switch"><span>الوضع الليلي</span><div class="sw' + (document.documentElement.getAttribute('data-theme') === 'dark' ? ' is-on' : '') + '" id="pf-theme"></div></div>' +
+      '<div class="switch switch--stack"><span>المظهر</span><div class="seg" id="pf-theme">' +
+        '<button data-t="light"' + (S.theme === 'light' ? ' class="is-on"' : '') + '>نهاري</button>' +
+        '<button data-t="dark"' + (S.theme === 'dark' ? ' class="is-on"' : '') + '>ليلي</button>' +
+        '<button data-t="auto"' + (S.theme === 'auto' ? ' class="is-on"' : '') + '>تلقائي</button>' +
+      '</div></div>' +
       '<div class="switch"><span>English</span><div class="sw' + (S.lang === 'en' ? ' is-on' : '') + '" id="pf-lang"></div></div>' +
       '<div class="sep"></div>' +
       '<button class="row" id="pf-notif">تشغيل الإشعارات</button>' +
@@ -652,10 +656,12 @@
       this.classList.toggle('is-on', !on);
       if (!on) beep('send');
     };
-    $('#pf-theme').onclick = function () {
-      var dark = document.documentElement.getAttribute('data-theme') === 'dark';
-      setTheme(dark ? 'light' : 'dark');
-      this.classList.toggle('is-on', !dark);
+    $('#pf-theme').onclick = function (e) {
+      var b = e.target.closest('button'); if (!b) return;
+      var t = b.getAttribute('data-t');
+      setTheme(t);
+      $$('#pf-theme button').forEach(function (x) { x.classList.toggle('is-on', x === b); });
+      toast(t === 'auto' ? 'المظهر حسب إعداد الجهاز' : t === 'light' ? 'الوضع النهاري' : 'الوضع الليلي');
     };
     $('#pf-lang').onclick = function () {
       S.lang = S.lang === 'en' ? 'ar' : 'en';
@@ -1796,10 +1802,27 @@
   }
 
   /* ---------- الثيم واللغة ---------- */
-  function setTheme(mode) {
-    document.documentElement.setAttribute('data-theme', mode === 'dark' ? 'dark' : 'light');
-    localStorage.setItem('theme', mode);
+  function resolvedTheme(mode) {
+    if (mode === 'auto') {
+      try { return window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark'; } catch (e) { return 'dark'; }
+    }
+    return mode === 'light' ? 'light' : 'dark';
   }
+  function setTheme(mode) {
+    S.theme = ['light', 'dark', 'auto'].indexOf(mode) >= 0 ? mode : 'auto';
+    var t = resolvedTheme(S.theme);
+    document.documentElement.setAttribute('data-theme', t);
+    document.documentElement.setAttribute('data-theme-mode', S.theme);
+    localStorage.setItem('theme', S.theme);
+    var meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) meta.setAttribute('content', t === 'light' ? '#F7F9FC' : '#0B1119');
+  }
+  /* لو المستخدم مختار تلقائي، بنتابع تغيير إعداد الجهاز */
+  try {
+    var mq = window.matchMedia('(prefers-color-scheme: light)');
+    var onMq = function () { if (S.theme === 'auto') setTheme('auto'); };
+    if (mq.addEventListener) mq.addEventListener('change', onMq); else if (mq.addListener) mq.addListener(onMq);
+  } catch (e) {}
 
   var I18N = {
     'محادثات': 'Chats', 'رسايلك كلها في مكان واحد': 'All your messages in one place',

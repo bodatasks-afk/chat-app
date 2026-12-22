@@ -604,3 +604,126 @@ html[data-theme="dark"] .tbl td,html[data-theme="dark"] .tbl th{border-color:var
 html[data-theme="dark"] input[type="text"],html[data-theme="dark"] input[type="search"],html[data-theme="dark"] input[type="password"],html[data-theme="dark"] input[type="email"],html[data-theme="dark"] input[type="number"],html[data-theme="dark"] textarea{background:var(--bg-2);color:var(--ink);border-color:var(--line)}
 html[data-theme="dark"] .row:hover{background:var(--card-2)}
 html[data-theme="dark"] .daysep{background:var(--card);border-color:var(--line)}
+
+/* ================= الوضع النهاري (أبيض) ================= */
+html[data-theme="light"]{
+  --bg:#F7F9FC; --bg-2:#FFFFFF; --card:#FFFFFF; --card-2:#F1F5F9;
+  --ink:#0F1720; --ink-2:#41505F; --muted:#6B7A89; --line:#E3E9F0;
+  --brand-soft:color-mix(in srgb,var(--brand) 12%,#fff);
+  --brand-dark:color-mix(in srgb,var(--brand) 78%,#000);
+  --shadow:0 8px 28px rgba(15,23,32,.08);
+  --shadow-soft:0 1px 2px rgba(15,23,32,.05),0 6px 18px rgba(15,23,32,.06);
+}
+html[data-theme="light"] body{background:#F7F9FC;color:var(--ink)}
+html[data-theme="light"] .main{background:#F7F9FC}
+html[data-theme="light"] .side{background:#fff;border-inline-end:1px solid var(--line);border-left:0}
+html[data-theme="light"] .side__search input{background:#F1F5F9;color:var(--ink);border:1px solid var(--line)}
+html[data-theme="light"] .round-btn{background:#fff;border:1px solid var(--line);color:var(--ink-2)}
+html[data-theme="light"] .filters button{background:#fff;border-color:var(--line);color:var(--ink-2)}
+html[data-theme="light"] .filters button.is-on{color:#fff;border-color:transparent}
+html[data-theme="light"] .chat-row{background:#fff;border:1px solid var(--line);box-shadow:0 2px 10px rgba(15,23,32,.05)}
+html[data-theme="light"] .chat-row:hover{background:#F8FAFD}
+html[data-theme="light"] .chat-row.is-on{background:#FFF4EE;border-color:color-mix(in srgb,var(--brand) 38%,transparent)}
+html[data-theme="light"] .chat-row__msg{color:#63707E}
+html[data-theme="light"] .avatar{background:#FFEDE5;color:#B4462A}
+html[data-theme="light"] .story__ring>div{border-color:#fff}
+html[data-theme="light"] .story__name{color:var(--ink-2)}
+html[data-theme="light"] .story__add{background:#FFF1EA;border:1px dashed #F3C4B0;color:var(--brand)}
+html[data-theme="light"] .conv__head{background:rgba(255,255,255,.92);border-bottom:1px solid var(--line)}
+html[data-theme="light"] .bubble{background:#fff;border:1px solid var(--line);color:var(--ink);box-shadow:0 2px 8px rgba(15,23,32,.05)}
+html[data-theme="light"] .msg--out .bubble{background:linear-gradient(150deg,color-mix(in srgb,var(--brand) 92%,#fff),var(--brand));color:#fff;border-color:transparent}
+html[data-theme="light"] .msg--in .tick{color:var(--muted)}
+html[data-theme="light"] .composer{background:rgba(255,255,255,.96);border-top:1px solid var(--line)}
+html[data-theme="light"] .composer textarea{background:#F1F5F9;color:var(--ink);border-color:var(--line)}
+html[data-theme="light"] .composer__plus,html[data-theme="light"] .composer__mic{background:#fff;border-color:var(--line);color:var(--ink-2)}
+html[data-theme="light"] .daysep{background:#EDF2F7;color:var(--muted);border:0}
+html[data-theme="light"] .pinbar,html[data-theme="light"] .replybar,html[data-theme="light"] .conv__searchbar{background:#F8FAFD;border-color:var(--line)}
+html[data-theme="light"] .card,html[data-theme="light"] .sheet__panel,html[data-theme="light"] .modal__card,
+html[data-theme="light"] .admin__head,html[data-theme="light"] .stat,html[data-theme="light"] .admin__tab{background:#fff;border-color:var(--line);color:var(--ink)}
+html[data-theme="light"] .admin{background:#F7F9FC}
+html[data-theme="light"] .admin__tab.is-on{background:#FFF4EE;color:var(--brand);border-color:color-mix(in srgb,var(--brand) 45%,transparent)}
+html[data-theme="light"] .pill{background:#F1F5F9;color:var(--ink-2)}
+html[data-theme="light"] .pill--on{background:#E7F6EC;color:#1E7B45}
+html[data-theme="light"] .pill--off{background:#FDECEC;color:#C43B3B}
+html[data-theme="light"] .btn--ghost{background:#F1F5F9;border-color:var(--line);color:var(--ink-2)}
+html[data-theme="light"] .icon-btn{background:#F1F5F9;color:var(--ink-2)}
+html[data-theme="light"] .bottom-nav{background:rgba(255,255,255,.96);border-top:1px solid var(--line)}
+html[data-theme="light"] .toast{background:#0F1720;color:#fff}
+html[data-theme="light"] .tbl td,html[data-theme="light"] .tbl th{border-color:var(--line)}
+html[data-theme="light"] .seg{background:#F1F5F9}
+html[data-theme="light"] .seg button.is-on{background:#fff;color:var(--ink)}
+
+/* ================= مقاسات أصغر وأكثر تناسقًا ================= */
+:root{--head:60px;--r:16px}
+body{font-size:14px;line-height:1.5}
+.side__head{padding:12px 14px 6px}
+.side__title{font-size:20px;letter-spacing:-.01em}
+.side__sub{font-size:11.5px;margin-top:1px}
+.side__actions{gap:6px}
+.round-btn{width:36px;height:36px;min-width:36px;min-height:36px}
+.round-btn .ico{width:17px;height:17px}
+.icon-btn{width:34px;height:34px;min-width:34px;min-height:34px;font-size:15px}
+.side__search{padding:0 14px 8px}
+.side__search input{padding:9px 13px;font-size:13.5px;border-radius:13px;min-height:38px}
+.filters{padding:2px 14px 8px;gap:6px;margin:0}
+.filters button{padding:6px 13px;font-size:12px;min-height:32px;border-radius:11px}
+.stories{padding:0 14px 8px;gap:12px}
+.story{width:52px}
+.story__ring,.stories .story__ring{width:46px;height:46px;padding:2px}
+.stories .story__add{width:46px;height:46px;font-size:19px}
+.story__name{font-size:9.5px}
+.chat-list{padding:0 10px 84px}
+.chat-row{padding:9px;gap:9px;border-radius:15px;margin-bottom:6px}
+.chat-row__name{font-size:13.5px}
+.chat-row__msg{font-size:11.5px}
+.chat-row__time{font-size:10px}
+.avatar{width:38px;height:38px;font-size:14px}
+.avatar--sm{width:31px;height:31px;font-size:13px}
+.avatar--xs{width:23px;height:23px;font-size:11px}
+.avatar--lg{width:66px;height:66px;font-size:22px}
+.conv__head{padding:9px 12px;min-height:56px}
+.conv__name{font-size:14.5px}
+.conv__sub{font-size:11px}
+.messages{padding:12px 12px 4px;gap:6px}
+.bubble{font-size:13px;padding:6px 11px;border-radius:14px;line-height:1.55}
+.composer{padding:7px 10px;gap:7px}
+.composer textarea{font-size:13.5px;min-height:38px;padding:8px 13px;border-radius:20px}
+.composer__send,.composer__plus,.composer__mic{width:38px;height:38px}
+.btn{min-height:38px;padding:8px 15px;font-size:13.5px;border-radius:12px}
+.btn--sm{min-height:30px;padding:5px 11px;font-size:12px;border-radius:10px}
+.btn--block{min-height:42px}
+.field{font-size:12.5px;gap:5px}
+.field input{min-height:42px;padding:9px 12px;font-size:14px}
+.auth__card{padding:22px 18px 18px;max-width:356px}
+.auth__brand h1{font-size:19px}
+.auth__brand p{font-size:12.5px}
+.auth__tabs{padding:4px;margin-bottom:12px}
+.auth__tab{padding:8px;font-size:13px}
+.card{padding:14px;border-radius:16px}
+.card h4{font-size:14px;margin:0 0 10px}
+.tbl{font-size:12.5px}
+.tbl th,.tbl td{padding:7px 6px}
+.admin__head{padding:11px 14px}
+.admin__head h2{font-size:15px}
+.admin__body{padding:12px}
+.admin__tab{padding:6px 12px;font-size:12px;border-radius:11px}
+.stat b{font-size:17px}
+.stat span{font-size:11px}
+.sheet__panel{border-radius:20px 20px 0 0}
+.row{padding:11px 14px;font-size:13.5px}
+.member-row{padding:8px 4px}
+.daysep{font-size:11px;padding:3px 10px}
+@media(max-width:719px){
+  .side__head{padding-top:calc(10px + env(safe-area-inset-top))}
+  .bottom-nav button{font-size:9.5px;gap:3px}
+  .bottom-nav button .ico{width:19px;height:19px}
+  .chat-row{padding:9px;border-radius:15px}
+}
+.switch--stack{flex-direction:column;align-items:stretch;gap:7px;padding:8px 0}
+.switch--stack>.seg{margin:0;width:100%}
+@media(min-width:720px){.filters{flex-wrap:wrap;overflow:visible;row-gap:6px;padding-inline:14px}}
+html[data-theme="light"] .filters button.is-on{background:linear-gradient(140deg,color-mix(in srgb,var(--brand) 92%,#fff),var(--brand));color:#fff;border-color:transparent;box-shadow:0 6px 16px color-mix(in srgb,var(--brand) 26%,transparent)}
+html[data-theme="light"] .bottom-nav button.is-on{color:var(--brand)}
+html[data-theme="light"] .story__ring.is-seen{background:#E6EBF1}
+html[data-theme="light"] .react{background:rgba(15,23,32,.06)}
+html[data-theme="light"] .msg--out .react{background:rgba(255,255,255,.24);color:#fff}
