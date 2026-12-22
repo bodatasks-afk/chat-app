@@ -237,6 +237,9 @@ function migrate() {
   add("ALTER TABLE messages ADD COLUMN pinned INTEGER DEFAULT 0");
   add("ALTER TABLE chat_members ADD COLUMN archived INTEGER DEFAULT 0");
   add("ALTER TABLE chat_members ADD COLUMN notify TEXT DEFAULT 'all'");
+  add("ALTER TABLE chat_members ADD COLUMN delivered_up_to INTEGER DEFAULT 0");
+  add("ALTER TABLE chat_members ADD COLUMN read_up_to INTEGER DEFAULT 0");
+  add("ALTER TABLE chat_members ADD COLUMN favorite INTEGER DEFAULT 0");
   add("ALTER TABLE chats ADD COLUMN invite_code TEXT");
   add("ALTER TABLE chats ADD COLUMN slow_mode INTEGER DEFAULT 0");
   add("CREATE TABLE IF NOT EXISTS reactions(message_id INTEGER, user_id INTEGER, emoji TEXT, created_at INTEGER, PRIMARY KEY(message_id,user_id))");
@@ -499,6 +502,7 @@ function chatForUser(chatId, userId) {
     members: members.map((m) => ({ ...userPublic(m), muted: !!m.muted })),
     muted: !!mine.muted,
     notify: mine.notify || 'all',
+    favorite: !!mine.favorite,
     archived: !!mine.archived,
     inviteCode: chat.invite_code || null,
     slowMode: chat.slow_mode || 0,
@@ -559,9 +563,19 @@ function messageOut(row) {
       };
     }
   } catch (e) {}
+  let status = null;
+  if (row.sender_id && !row.deleted) {
+    try {
+      const agg = db.prepare('SELECT COALESCE(MIN(delivered_up_to),0) d, COALESCE(MIN(read_up_to),0) r, COUNT(*) c FROM chat_members WHERE chat_id = ? AND user_id != ?').get(row.chat_id, row.sender_id);
+      if (agg && agg.c > 0) {
+        status = (row.id <= agg.r) ? 'read' : (row.id <= agg.d) ? 'delivered' : 'sent';
+      }
+    } catch (e) {}
+  }
   return {
     id: row.id,
     chatId: row.chat_id,
+    status,
     editedAt: row.edited_at || null,
     expireAt: row.expire_at || null,
     pinned: !!row.pinned,
@@ -691,6 +705,11 @@ app.post('/api/chats/:id/messages', requireAuth, (req, res) => {
   for (const uid of ids) {
     emitTo([uid], { type: 'message', chatId, message: msg });
     if (uid === req.user.id) continue;
+    if (online.has(uid)) {
+      try { db.prepare('UPDATE chat_members SET delivered_up_to = MAX(delivered_up_to, ?) WHERE chat_id = ? AND user_id = ?').run(msg.id, chatId, uid); } catch (e) {}
+      const fresh = messageOut(db.prepare('SELECT * FROM messages WHERE id = ?').get(msg.id));
+      emitTo([req.user.id], { type: 'receipt', chatId, message: fresh });
+    }
     notifyUser(uid, chatId, msg, chat);
   }
   res.json({ message: msg });
@@ -726,7 +745,14 @@ app.post('/api/messages/:id/delete', requireAuth, (req, res) => {
 app.post('/api/chats/:id/read', requireAuth, (req, res) => {
   const chatId = Number(req.params.id);
   if (!isMember(chatId, req.user.id)) return res.status(403).json({ error: 'مش عضو' });
-  db.prepare('UPDATE chat_members SET last_read_at = ? WHERE chat_id = ? AND user_id = ?').run(nowMs(), chatId, req.user.id);
+  const top = db.prepare('SELECT COALESCE(MAX(id),0) m FROM messages WHERE chat_id = ?').get(chatId).m;
+  db.prepare('UPDATE chat_members SET last_read_at = ?, read_up_to = MAX(read_up_to, ?), delivered_up_to = MAX(delivered_up_to, ?) WHERE chat_id = ? AND user_id = ?')
+    .run(nowMs(), top, top, chatId, req.user.id);
+  const senderIds = db.prepare('SELECT DISTINCT sender_id FROM messages WHERE chat_id = ? AND id <= ?').all(chatId, top).map((r) => r.sender_id).filter((id) => id && id !== req.user.id);
+  for (const sid of senderIds) {
+    const own = db.prepare('SELECT * FROM messages WHERE chat_id = ? AND sender_id = ? ORDER BY id DESC LIMIT 1').get(chatId, sid);
+    if (own) emitTo([sid], { type: 'receipt', chatId, message: messageOut(own) });
+  }
   for (const uid of memberIds(chatId)) if (uid !== req.user.id) emitTo([uid], { type: 'read', chatId, userId: req.user.id });
   res.json({ ok: true });
 });
@@ -1061,6 +1087,13 @@ app.post('/api/chats/:id/archive', requireAuth, (req, res) => {
   const chatId = Number(req.params.id);
   if (!isMember(chatId, req.user.id)) return res.status(403).json({ error: 'مش عضو' });
   db.prepare('UPDATE chat_members SET archived = ? WHERE chat_id = ? AND user_id = ?').run(req.body.archived ? 1 : 0, chatId, req.user.id);
+  res.json({ chat: chatForUser(chatId, req.user.id) });
+});
+
+app.post('/api/chats/:id/favorite', requireAuth, (req, res) => {
+  const chatId = Number(req.params.id);
+  if (!isMember(chatId, req.user.id)) return res.status(403).json({ error: 'مش عضو' });
+  db.prepare('UPDATE chat_members SET favorite = ? WHERE chat_id = ? AND user_id = ?').run(req.body.favorite ? 1 : 0, chatId, req.user.id);
   res.json({ chat: chatForUser(chatId, req.user.id) });
 });
 

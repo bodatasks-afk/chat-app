@@ -25,7 +25,8 @@
     pins: [],
     stories: [],
     lang: localStorage.getItem('lang') || 'ar',
-    theme: localStorage.getItem('theme') || 'light'
+    theme: localStorage.getItem('theme') || 'dark',
+    filter: 'all'
   };
 
   var $ = function (s, r) { return (r || document).querySelector(s); };
@@ -251,6 +252,9 @@
     }
     var list = S.chats.filter(function (c) {
       if (!!c.archived !== showArchived) return false;
+      if (S.filter === 'unread' && !c.unread) return false;
+      if (S.filter === 'groups' && c.type === 'direct') return false;
+      if (S.filter === 'fav' && !c.favorite) return false;
       if (folderChats && folderChats.indexOf(c.id) < 0) return false;
       if (!q) return true;
       return (c.title || '').toLowerCase().indexOf(q) > -1 || (c.lastMessage && (c.lastMessage.body || '').toLowerCase().indexOf(q) > -1);
@@ -342,6 +346,42 @@
     }
   }
 
+  var TICK_SINGLE = '<svg viewBox="0 0 16 12" width="14" height="11" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M2 7l3.2 3.2L13 2"/></svg>';
+  var TICK_DOUBLE = '<svg viewBox="0 0 20 12" width="18" height="11" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M1 7l3.2 3.2L12 2"/><path d="M7 7l3.2 3.2L18 2"/></svg>';
+  function ticksHTML(m) {
+    if (!m.status) return '';
+    if (m.status === 'read') return '<span class="tick tick--read">' + TICK_DOUBLE + '</span>';
+    if (m.status === 'delivered') return '<span class="tick">' + TICK_DOUBLE + '</span>';
+    return '<span class="tick">' + TICK_SINGLE + '</span>';
+  }
+
+  /* ---- أصوات واهتزاز ---- */
+  var audioCtx = null;
+  function soundOn() { return localStorage.getItem('sound') !== '0'; }
+  function buzz(pattern) { try { if (navigator.vibrate && soundOn()) navigator.vibrate(pattern); } catch (e) {} }
+  function beep(kind) {
+    if (!soundOn()) return;
+    try {
+      audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+      if (audioCtx.state === 'suspended') audioCtx.resume();
+      var t = audioCtx.currentTime;
+      var o = audioCtx.createOscillator(), g = audioCtx.createGain();
+      o.type = 'sine';
+      o.connect(g); g.connect(audioCtx.destination);
+      if (kind === 'send') {
+        o.frequency.setValueAtTime(760, t);
+        o.frequency.exponentialRampToValueAtTime(1180, t + 0.07);
+      } else {
+        o.frequency.setValueAtTime(520, t);
+        o.frequency.exponentialRampToValueAtTime(760, t + 0.1);
+      }
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(kind === 'send' ? 0.07 : 0.1, t + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.22);
+      o.start(t); o.stop(t + 0.24);
+    } catch (e) {}
+  }
+
   function bubbleHTML(m) {
     var mine = S.me && m.sender && m.sender.id === S.me.id;
     var cls = 'msg ' + (mine ? 'msg--out' : 'msg--in') + (m.deleted ? ' msg--deleted' : '');
@@ -387,7 +427,7 @@
       }).join('') + '</div>';
     }
 
-    inner += '<div class="bubble__meta">' + (m.pinned ? '<span class="edited">مثبتة · </span>' : '') + timeStr(m.createdAt) + (m.editedAt ? ' · <span class="edited">معدّلة</span>' : '') + (mine ? ' ✓✓' : '') + '</div>';
+    inner += '<div class="bubble__meta">' + (m.pinned ? '<span class="edited">مثبتة · </span>' : '') + timeStr(m.createdAt) + (m.editedAt ? ' · <span class="edited">معدّلة</span>' : '') + (mine ? ticksHTML(m) : '') + '</div>';
     return '<div class="' + cls + '" data-msg="' + m.id + '">' +
       (mine ? '' : avatarHTML(m.sender, 'avatar avatar--sm')) +
       '<div class="bubble' + (media ? ' bubble--media' : '') + '">' + inner + '</div>' +
@@ -413,6 +453,15 @@
     var last = S.messages[S.messages.length - 2];
     var needDay = !last || dayStr(last.createdAt) !== dayStr(m.createdAt);
     box.insertAdjacentHTML('beforeend', (needDay ? '<div class="daysep">' + esc(dayStr(m.createdAt)) + '</div>' : '') + bubbleHTML(m));
+    var el = box.lastElementChild;
+    if (el && el.classList.contains('msg')) {
+      el.classList.add('msg--new');
+      if (!(m.sender && m.sender.id === S.me.id)) {
+        el.classList.add('msg--pulse');
+        beep('recv');
+        buzz([16, 45, 16]);
+      }
+    }
     if (near || (m.sender && m.sender.id === S.me.id)) scrollBottom();
   }
   function scrollBottom() {
@@ -431,6 +480,8 @@
         renderReplyBar();
         appendMessage(r.message);
         updateChatPreview(r.message);
+        beep('send');
+        buzz(10);
       })
       .catch(function (e) { toast(e.message); });
   }
@@ -513,6 +564,13 @@
         clearTimeout(S.typingTimer);
         if (m.typing) S.typingTimer = setTimeout(function () { updateStatusLine(); setCharacter('thinking'); }, 3500);
       }
+    } else if (m.type === 'receipt') {
+      var idx = S.messages.findIndex(function (x) { return x.id === m.message.id; });
+      if (idx > -1) {
+        var prev = S.messages[idx].status;
+        S.messages[idx] = Object.assign({}, S.messages[idx], { status: m.message.status });
+        if (prev !== m.message.status) updateTicks(S.messages[idx]);
+      }
     } else if (m.type === 'chat-removed') {
       S.chats = S.chats.filter(function (c) { return c.id !== m.chatId; });
       if (S.chat && S.chat.id === m.chatId) { S.chat = null; $('#conv').classList.add('hidden'); $('#empty').classList.remove('hidden'); $('#app').classList.remove('has-conv'); }
@@ -558,6 +616,7 @@
       '<div class="field--row" style="margin-top:10px"><input type="file" id="pf-avatar" accept="image/*" class="hidden"><button class="btn btn--ghost btn--sm" id="pf-avatar-btn">تغيير الصورة</button>' +
       '<button class="btn btn--brand btn--sm" id="pf-save">حفظ</button></div>' +
       '<div class="sep"></div>' +
+      '<div class="switch"><span>أصوات الإشعارات</span><div class="sw' + (localStorage.getItem('sound') === '0' ? '' : ' is-on') + '" id="pf-sound"></div></div>' +
       '<div class="switch"><span>الوضع الليلي</span><div class="sw' + (document.documentElement.getAttribute('data-theme') === 'dark' ? ' is-on' : '') + '" id="pf-theme"></div></div>' +
       '<div class="switch"><span>English</span><div class="sw' + (S.lang === 'en' ? ' is-on' : '') + '" id="pf-lang"></div></div>' +
       '<div class="sep"></div>' +
@@ -583,6 +642,12 @@
         });
       };
     });
+    $('#pf-sound').onclick = function () {
+      var on = this.classList.contains('is-on');
+      localStorage.setItem('sound', on ? '0' : '1');
+      this.classList.toggle('is-on', !on);
+      if (!on) beep('send');
+    };
     $('#pf-theme').onclick = function () {
       var dark = document.documentElement.getAttribute('data-theme') === 'dark';
       setTheme(dark ? 'light' : 'dark');
@@ -824,6 +889,22 @@
     };
   }
 
+  function updateTicks(msg) {
+    var el = document.querySelector('[data-msg="' + msg.id + '"] .bubble__meta');
+    if (!el) return;
+    var tick = el.querySelector('.tick');
+    var html = ticksHTML(msg);
+    if (tick) {
+      var tmp = document.createElement('span');
+      tmp.innerHTML = html;
+      var next = tmp.firstChild;
+      tick.replaceWith(next);
+      if (next) { next.classList.add('tick--pop'); setTimeout(function () { next.classList.remove('tick--pop'); }, 400); }
+    } else {
+      el.insertAdjacentHTML('beforeend', html);
+    }
+  }
+
   function replaceMessage(msg) {
     var i = S.messages.findIndex(function (x) { return x.id === msg.id; });
     if (i > -1) { S.messages[i] = msg; renderMessages(); }
@@ -861,6 +942,7 @@
     if (!S.chat) return;
     var isGroup = S.chat.type === 'group';
     openSheet('<h3>' + esc(S.chat.title) + '</h3>' +
+      '<button class="row" id="cm-fav">' + (S.chat.favorite ? '⭐ إزالة من المفضلة' : '⭐ ضيف للمفضلة') + '</button>' +
       '<button class="row" id="cm-pins">📌 الرسائل المثبتة</button>' +
       '<button class="row" id="cm-search">🔍 بحث في المحادثة</button>' +
       '<div style="padding:6px 8px"><div style="font-size:12.5px;color:var(--muted);margin-bottom:4px">الإشعارات</div>' +
@@ -879,6 +961,12 @@
       '<button class="row" id="cm-report">⚠️ الإبلاغ عن مشكلة</button>' +
       '<div class="sep"></div>' +
       (isGroup ? '<button class="row row--danger" id="cm-leave">🚪 مغادرة الجروب</button>' : ''));
+    $('#cm-fav').onclick = function () {
+      api('/api/chats/' + S.chat.id + '/favorite', { body: { favorite: !S.chat.favorite } }).then(function (r) {
+        S.chat = r.chat; updateChat(r.chat); closeSheet();
+        toast(r.chat.favorite ? 'اتضافت للمفضلة' : 'اتشالت من المفضلة');
+      });
+    };
     $('#cm-pins').onclick = function () { closeSheet(); loadPins(); pinSheet(); };
     $('#cm-search').onclick = function () { closeSheet(); $('#conv-search-bar').classList.remove('hidden'); $('#conv-search-input').focus(); };
     $$('#cm-notify button').forEach(function (b) {
@@ -1242,7 +1330,31 @@
       openChat(row.getAttribute('data-chat'));
     };
     $('#side-search').oninput = function () { S.sideQuery = this.value; renderChats(); };
-    $('#folders').onclick = function (e) {
+    if ($('#filters')) $('#filters').onclick = function (e) {
+      var b = e.target.closest('[data-filter]'); if (!b) return;
+      S.filter = b.getAttribute('data-filter');
+      $$('#filters button').forEach(function (x) { x.classList.toggle('is-on', x === b); });
+      renderChats();
+    };
+    $$('.bottom-nav button').forEach(function (b) {
+      b.onclick = function () {
+        var nav = b.getAttribute('data-nav');
+        $$('.bottom-nav button').forEach(function (x) { x.classList.toggle('is-on', x === b); });
+        if (nav === 'create') { newChatSheet(); }
+        else if (nav === 'settings') { profileSheet(); }
+        else if (nav === 'groups') {
+          S.filter = 'groups';
+          $$('#filters button').forEach(function (x) { x.classList.toggle('is-on', x.getAttribute('data-filter') === 'groups'); });
+          renderChats();
+        } else {
+          S.filter = 'all';
+          $$('#filters button').forEach(function (x) { x.classList.toggle('is-on', x.getAttribute('data-filter') === 'all'); });
+          renderChats();
+        }
+      };
+    });
+    if ($('#btn-bell')) $('#btn-bell').onclick = notificationsSheet;
+    if ($('#folders')) $('#folders').onclick = function (e) {
       var b = e.target.closest('[data-folder]'); if (!b) return;
       var v = b.getAttribute('data-folder');
       if (v === 'all') { S.activeFolder = null; S.showArchived = false; }
@@ -1537,6 +1649,22 @@
             closeSheet(); blockedSheet();
           });
         };
+      });
+    });
+  }
+
+  function notificationsSheet() {
+    api('/api/notifications').then(function (r) {
+      openSheet('<h3>الإشعارات</h3>' + (r.notifications.length ? r.notifications.map(function (n) {
+        return '<div class="member-row"><div style="flex:1"><div style="font-size:13.5px;font-weight:600">' + esc(n.title) + '</div>' +
+          '<div style="font-size:12.5px;color:var(--muted)">' + esc(n.body) + '</div>' +
+          '<div style="font-size:11px;color:var(--muted)">' + new Date(n.created_at).toLocaleString('ar-EG') + '</div></div>' +
+          (n.chat_id ? '<button class="btn btn--ghost btn--sm" data-nchat="' + n.chat_id + '">فتح</button>' : '') + '</div>';
+      }).join('') : '<p style="color:var(--muted);font-size:13px">مفيش إشعارات</p>'));
+      api('/api/notifications/read', { body: {} }).catch(function () {});
+      $('#bell-dot').classList.add('hidden');
+      $$('#sheet-panel [data-nchat]').forEach(function (b) {
+        b.onclick = function () { closeSheet(); openChat(b.getAttribute('data-nchat')); };
       });
     });
   }
