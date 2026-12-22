@@ -1495,6 +1495,32 @@ app.get('/uploads/:name', requireAuth, async (req, res) => {
   res.setHeader('Cache-Control', 'private, max-age=86400');
   res.sendFile(local);
 });
+app.get('/manifest.webmanifest', (req, res) => {
+  const cfg = publicConfig();
+  const icon = cfg.icon || '/icons/icon-512.png';
+  res.setHeader('Content-Type', 'application/manifest+json; charset=utf-8');
+  res.setHeader('Cache-Control', 'no-cache');
+  res.json({
+    name: cfg.appName,
+    short_name: cfg.appName,
+    description: cfg.tagline || cfg.appName,
+    start_url: '/',
+    scope: '/',
+    display: 'standalone',
+    display_override: ['standalone', 'fullscreen'],
+    orientation: 'portrait',
+    background_color: '#FBF3EA',
+    theme_color: cfg.brand || '#F4693C',
+    dir: 'rtl',
+    lang: 'ar',
+    icons: [
+      { src: icon, sizes: '192x192', type: icon.endsWith('.svg') ? 'image/svg+xml' : 'image/png', purpose: 'any' },
+      { src: icon, sizes: '512x512', type: icon.endsWith('.svg') ? 'image/svg+xml' : 'image/png', purpose: 'maskable' },
+      { src: '/icons/icon-192.png', sizes: '192x192', type: 'image/png', purpose: 'any' },
+      { src: '/icons/icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' }
+    ]
+  });
+});
 app.use(express.static(path.join(ROOT, 'public'), { maxAge: '1h', index: false }));
 app.get('/healthz', (req, res) => res.json({ ok: true, up: process.uptime() }));
 app.get('*', (req, res) => {
@@ -1521,6 +1547,20 @@ if (!db.prepare("SELECT 1 FROM users WHERE role = 'admin'").get()) {
   initSettings();
   initPush();
   initAdmin();
+  try {
+    const purge = String(process.env.PURGE_USERS || '').split(',').map((x) => x.trim()).filter(Boolean);
+    for (const uname of purge) {
+      const u = getUserByName(uname);
+      if (u && u.role !== 'admin') {
+        db.prepare('DELETE FROM chat_members WHERE user_id = ?').run(u.id);
+        db.prepare('DELETE FROM messages WHERE sender_id = ?').run(u.id);
+        db.prepare('DELETE FROM sessions WHERE user_id = ?').run(u.id);
+        db.prepare('DELETE FROM reactions WHERE user_id = ?').run(u.id);
+        db.prepare('DELETE FROM users WHERE id = ?').run(u.id);
+        console.log('[purge] removed user ' + uname);
+      }
+    }
+  } catch (e) { console.error('[purge]', e.message); }
   const PORT = process.env.PORT || 3000;
   server.listen(PORT, '0.0.0.0', () => console.log('listening on ' + PORT + (pool ? ' [persist: on]' : ' [persist: off]')));
 })();

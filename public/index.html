@@ -2,7 +2,11 @@
 <html lang="ar" dir="rtl">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,maximum-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,maximum-scale=1,user-scalable=no">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="محادثات">
+<meta name="format-detection" content="telephone=no">
+<link rel="apple-touch-icon" href="/icons/icon-192.png">
 <meta name="theme-color" content="#F4693C">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
@@ -138,6 +142,22 @@
 <div id="sheet" class="sheet hidden"><div class="sheet__panel" id="sheet-panel"></div></div>
 <div id="modal" class="modal hidden"><div class="modal__card" id="modal-card"></div></div>
 <div id="toast" class="toast"></div>
+<div id="install-banner" class="banner hidden">
+  <div class="banner__body">
+    <div class="banner__title" id="bn-title">ثبّت التطبيق على شاشتك</div>
+    <div class="banner__sub" id="bn-sub">يفتح زي أي تطبيق، من غير شريط عنوان.</div>
+  </div>
+  <button class="btn btn--brand btn--sm" id="bn-install">تثبيت</button>
+  <button class="banner__x" id="bn-close">✕</button>
+</div>
+<div id="notif-banner" class="banner hidden">
+  <div class="banner__body">
+    <div class="banner__title" id="nb-title">شغّل الإشعارات</div>
+    <div class="banner__sub" id="nb-sub">عشان ميجيلكش فوات لأي رسالة.</div>
+  </div>
+  <button class="btn btn--brand btn--sm" id="nb-on">تشغيل</button>
+  <button class="banner__x" id="nb-close">✕</button>
+</div>
 <div id="rec-bar" class="recbar hidden"><span class="rec-dot"></span><span id="rec-time">0:00</span><button id="rec-stop" class="btn btn--brand btn--sm">إرسال</button><button id="rec-cancel" class="btn btn--ghost btn--sm">إلغاء</button></div>
 
 <div id="lock" class="lock hidden">

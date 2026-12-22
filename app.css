@@ -1,0 +1,30 @@
+
+/* ================= إحساس التطبيق ================= */
+html,body{height:100%;overscroll-behavior-y:none}
+body{-webkit-tap-highlight-color:transparent;-webkit-touch-callout:none;text-size-adjust:100%}
+.app,.side,.chat-list,.messages{-webkit-overflow-scrolling:touch}
+.messages,.chat-list,.sheet__panel,.admin__body{scroll-behavior:smooth;overscroll-behavior:contain}
+.bubble,.chat-row__name,.conv__name{user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+input,textarea{user-select:text;-webkit-user-select:text}
+/* منع الزووم بالدبل تاب */
+*{touch-action:manipulation}
+.messages{touch-action:pan-y}
+/* السحب للرد */
+.msg{position:relative;transition:transform .18s ease}
+.msg.is-swiping{transition:none}
+.msg__swipe{position:absolute;inset-inline-start:6px;top:50%;transform:translateY(-50%) scale(.6);opacity:0;transition:opacity .12s,transform .12s;color:var(--brand);pointer-events:none}
+.msg.is-swiping .msg__swipe{opacity:1;transform:translateY(-50%) scale(1)}
+.msg--out .msg__swipe{inset-inline-start:auto;inset-inline-end:6px}
+
+/* بانرات */
+.banner{position:fixed;inset-inline:12px;bottom:calc(12px + env(safe-area-inset-bottom));background:#fff;border-radius:18px;box-shadow:0 12px 32px rgba(120,80,50,.2);padding:12px 14px;display:flex;align-items:center;gap:10px;z-index:80;animation:slideup .24s ease}
+.banner__body{flex:1;min-width:0}
+.banner__title{font-size:14px;font-weight:700}
+.banner__sub{font-size:12px;color:var(--muted);margin-top:2px}
+.banner__x{color:var(--muted);font-size:14px;padding:4px}
+html[data-theme="dark"] .banner{background:#2A2220}
+@media(min-width:720px){.banner{max-width:420px;inset-inline-start:auto;inset-inline-end:20px}}
+/* احترام الـsafe area */
+.side__head{padding-top:calc(14px + env(safe-area-inset-top))}
+.composer{padding-bottom:calc(10px + env(safe-area-inset-bottom))}
+.sheet__panel{padding-bottom:calc(18px + env(safe-area-inset-bottom))}

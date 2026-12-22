@@ -207,7 +207,7 @@
         $('#auth').classList.add('hidden');
         $('#app').classList.remove('hidden');
         $('#me-avatar-mini').outerHTML = avatarHTML(S.me, 'avatar avatar--xs').replace('class="avatar avatar--xs"', 'class="avatar avatar--xs" id="me-avatar-mini"');
-        return loadChats().then(loadFolders).then(loadStories).then(checkLock);
+        return loadChats().then(loadFolders).then(loadStories).then(checkLock).then(function () { maybeShowInstall(); });
       })
       .then(function () {
         connectWS();
@@ -1813,6 +1813,140 @@
     });
   }
 
+
+  /* ---------- السحب للرد ---------- */
+  function initSwipe() {
+    var box = $('#messages');
+    if (!box) return;
+    var startX = 0, startY = 0, cur = null, dx = 0, active = false;
+    box.addEventListener('touchstart', function (e) {
+      var el = e.target.closest('.msg');
+      if (!el || e.touches.length !== 1) return;
+      cur = el; startX = e.touches[0].clientX; startY = e.touches[0].clientY; dx = 0; active = false;
+      if (!el.querySelector('.msg__swipe')) {
+        el.insertAdjacentHTML('beforeend', '<span class="msg__swipe"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 7l-5 5 5 5"/><path d="M4 12h11a5 5 0 0 1 0 10h-3"/></svg></span>');
+      }
+    }, { passive: true });
+    box.addEventListener('touchmove', function (e) {
+      if (!cur) return;
+      var x = e.touches[0].clientX, y = e.touches[0].clientY;
+      var ddx = x - startX, ddy = y - startY;
+      if (!active) {
+        if (Math.abs(ddx) < 8) return;
+        if (Math.abs(ddx) < Math.abs(ddy)) { cur = null; return; }
+        active = true;
+        cur.classList.add('is-swiping');
+      }
+      dx = Math.max(-95, Math.min(95, ddx));
+      cur.style.transform = 'translateX(' + (dx * 0.55) + 'px)';
+    }, { passive: true });
+    function finish() {
+      if (!cur) return;
+      var el = cur; cur = null;
+      el.classList.remove('is-swiping');
+      el.style.transform = '';
+      var arrow = el.querySelector('.msg__swipe');
+      if (arrow) setTimeout(function () { arrow.remove(); }, 150);
+      if (Math.abs(dx) > 55) {
+        var id = Number(el.getAttribute('data-msg'));
+        var m = S.messages.find(function (x) { return x.id === id; });
+        if (m && m.type !== 'deleted') {
+          S.reply = m;
+          renderReplyBar();
+          try { navigator.vibrate && navigator.vibrate(12); } catch (e) {}
+          $('#composer-input').focus();
+        }
+      }
+      dx = 0;
+    }
+    box.addEventListener('touchend', finish);
+    box.addEventListener('touchcancel', finish);
+  }
+
+  /* ---------- منع الزووم بالدبل تاب ---------- */
+  function initNoZoom() {
+    var last = 0;
+    document.addEventListener('touchend', function (e) {
+      var now = Date.now();
+      if (now - last < 320) {
+        var t = e.target;
+        if (!t.closest('input, textarea')) e.preventDefault();
+      }
+      last = now;
+    }, { passive: false });
+    document.addEventListener('gesturestart', function (e) { e.preventDefault(); });
+  }
+
+  /* ---------- بانر التثبيت ---------- */
+  var deferredPrompt = null;
+  function initInstall() {
+    window.addEventListener('beforeinstallprompt', function (e) {
+      e.preventDefault();
+      deferredPrompt = e;
+      maybeShowInstall();
+    });
+    window.addEventListener('appinstalled', function () {
+      $('#install-banner').classList.add('hidden');
+      localStorage.setItem('installed', '1');
+      maybeShowNotifBanner();
+    });
+    $('#bn-close').onclick = function () {
+      $('#install-banner').classList.add('hidden');
+      localStorage.setItem('installDismissed', String(Date.now()));
+      maybeShowNotifBanner();
+    };
+    $('#bn-install').onclick = function () {
+      if (!deferredPrompt) return $('#install-banner').classList.add('hidden');
+      deferredPrompt.prompt();
+      deferredPrompt.userChoice.then(function (res) {
+        $('#install-banner').classList.add('hidden');
+        if (res.outcome !== 'accepted') localStorage.setItem('installDismissed', String(Date.now()));
+        deferredPrompt = null;
+        maybeShowNotifBanner();
+      });
+    };
+  }
+
+  function isStandalone() {
+    return window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
+  }
+
+  function maybeShowInstall() {
+    if (isStandalone() || localStorage.getItem('installed') === '1') return maybeShowNotifBanner();
+    var last = Number(localStorage.getItem('installDismissed') || 0);
+    if (Date.now() - last < 7 * 24 * 3600 * 1000) return maybeShowNotifBanner();
+    if (!deferredPrompt) return maybeShowNotifBanner();
+    $('#install-banner').classList.remove('hidden');
+  }
+
+  /* ---------- بانر الإشعارات ---------- */
+  function maybeShowNotifBanner() {
+    if (!('Notification' in window)) return;
+    if (localStorage.getItem('notifDismissed') && Date.now() - Number(localStorage.getItem('notifDismissed')) < 3 * 24 * 3600 * 1000) return;
+    var banner = $('#notif-banner');
+    if (Notification.permission === 'granted') { banner.classList.add('hidden'); return; }
+    if (Notification.permission === 'denied') {
+      $('#nb-title').textContent = 'الإشعارات مقفولة من المتصفح';
+      $('#nb-sub').textContent = 'افتحها من إعدادات المتصفح: الموقع ده ← الإشعارات ← السماح.';
+      $('#nb-on').classList.add('hidden');
+    } else {
+      $('#nb-title').textContent = 'شغّل الإشعارات';
+      $('#nb-sub').textContent = 'عشان ميجيلكش فوات لأي رسالة.';
+      $('#nb-on').classList.remove('hidden');
+    }
+    banner.classList.remove('hidden');
+    $('#nb-close').onclick = function () {
+      banner.classList.add('hidden');
+      localStorage.setItem('notifDismissed', String(Date.now()));
+    };
+    $('#nb-on').onclick = function () {
+      Notification.requestPermission().then(function (p) {
+        if (p === 'granted') { subscribePush(); toast('الإشعارات اتشغلت'); banner.classList.add('hidden'); }
+        else { maybeShowNotifBanner(); }
+      });
+    };
+  }
+
   /* ---------- تشغيل ---------- */
   function init() {
     var cached = null;
@@ -1820,6 +1954,9 @@
     if (cached) applyConfig(cached);
     setTheme(S.theme);
     wire();
+    initSwipe();
+    initNoZoom();
+    initInstall();
     setCharacter('thinking');
     api('/api/config').then(function (c) {
       applyConfig(c);
