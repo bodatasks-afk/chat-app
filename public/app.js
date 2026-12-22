@@ -310,7 +310,7 @@
     else if (m.type === 'audio' && m.file) media = '<audio src="' + esc(m.file.url) + '" controls preload="metadata"></audio>';
     else if (m.type === 'file' && m.file) {
       media = '<a class="filecard" href="' + esc(m.file.url) + '" target="_blank" rel="noopener" download>' +
-        '<div class="filecard__ico"></div><div><div class="filecard__name">' + esc(m.file.name || 'ملف') + '</div>' +
+        '<div class="filecard__ico"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M21 11.5l-8.5 8.5a5 5 0 0 1-7-7l8-8a3.4 3.4 0 0 1 4.8 4.8l-8 8a1.8 1.8 0 0 1-2.6-2.6l7.4-7.4"/></svg></div><div><div class="filecard__name">' + esc(m.file.name || 'ملف') + '</div>' +
         '<div class="filecard__size">' + sizeStr(m.file.size) + '</div></div></a>';
     }
     if (m.body) inner += '<div class="text">' + esc(m.body) + '</div>';
