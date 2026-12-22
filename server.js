@@ -247,6 +247,7 @@ function migrate() {
   add("CREATE TABLE IF NOT EXISTS admin_log(id INTEGER PRIMARY KEY AUTOINCREMENT, admin_id INTEGER, action TEXT, target TEXT, detail TEXT, created_at INTEGER)");
   add("ALTER TABLE users ADD COLUMN pin_hash TEXT DEFAULT ''");
   add("ALTER TABLE users ADD COLUMN lock_enabled INTEGER DEFAULT 0");
+  add("ALTER TABLE users ADD COLUMN webauthn_id TEXT DEFAULT ''");
   add("ALTER TABLE messages ADD COLUMN expire_at INTEGER");
   add("ALTER TABLE chats ADD COLUMN disappear INTEGER DEFAULT 0");
   add("ALTER TABLE chats ADD COLUMN is_public INTEGER DEFAULT 0");
@@ -993,18 +994,6 @@ wss.on('connection', (ws, req) => {
     if (m.type === 'typing' && m.chatId) {
       const ids = memberIds(Number(m.chatId)).filter((id) => id !== u.id);
       emitTo(ids, { type: 'typing', chatId: Number(m.chatId), userId: u.id, name: u.name, typing: !!m.typing });
-    } else if (m.type === 'call' && m.to) {
-      const target = Number(m.to);
-      const onlineSet = online.get(target);
-      const payload = {
-        type: 'call', from: u.id, fromName: u.name, chatId: Number(m.chatId) || null,
-        action: String(m.action || ''), sdp: m.sdp || null, ice: m.ice || null, callType: m.callType || 'audio'
-      };
-      if (!onlineSet && m.action === 'offer') {
-        try { ws.send(JSON.stringify({ type: 'call', action: 'offline', to: target })); } catch (e) {}
-      } else {
-        emitTo([target], payload);
-      }
     } else if (m.type === 'ping') {
       try { ws.send(JSON.stringify({ type: 'pong' })); } catch (e) {}
     }
@@ -1403,7 +1392,15 @@ app.post('/api/me/unlock', requireAuth, (req, res) => {
 
 app.get('/api/me/lock', requireAuth, (req, res) => {
   const u = getUser(req.user.id);
-  res.json({ lockEnabled: !!u.lock_enabled });
+  res.json({ lockEnabled: !!u.lock_enabled, hasBio: !!u.webauthn_id, bioId: u.webauthn_id || '' });
+});
+
+app.post('/api/me/webauthn', requireAuth, (req, res) => {
+  const id = clampStr(req.body.credentialId, 400);
+  if (req.body.remove) { db.prepare("UPDATE users SET webauthn_id = '' WHERE id = ?").run(req.user.id); return res.json({ ok: true, hasBio: false }); }
+  if (!id) return res.status(400).json({ error: 'بيانات ناقصة' });
+  db.prepare('UPDATE users SET webauthn_id = ? WHERE id = ?').run(id, req.user.id);
+  res.json({ ok: true, hasBio: true });
 });
 
 /* ---- تصدير محادثة ---- */

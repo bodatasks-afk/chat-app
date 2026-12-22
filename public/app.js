@@ -513,8 +513,6 @@
         clearTimeout(S.typingTimer);
         if (m.typing) S.typingTimer = setTimeout(function () { updateStatusLine(); setCharacter('thinking'); }, 3500);
       }
-    } else if (m.type === 'call') {
-      onCallSignal(m);
     } else if (m.type === 'chat-removed') {
       S.chats = S.chats.filter(function (c) { return c.id !== m.chatId; });
       if (S.chat && S.chat.id === m.chatId) { S.chat = null; $('#conv').classList.add('hidden'); $('#empty').classList.remove('hidden'); $('#app').classList.remove('has-conv'); }
@@ -618,12 +616,15 @@
         openModal('<h3>قفل التطبيق</h3><p style="font-size:13px;color:var(--muted)">' + (r.lockEnabled ? 'القفل شغال. تكتب الرقم السري الجديد ولا تقفله.' : 'شغّل القفل واكتب رقم سري ٤ لـ ٨ أرقام.') + '</p>' +
           '<input id="lk-pin" type="password" inputmode="numeric" maxlength="8" placeholder="••••" style="width:100%;border:1.5px solid var(--line);border-radius:12px;padding:10px;text-align:center;font-size:18px;background:var(--bg-2)">' +
           '<div class="field--row" style="margin-top:12px"><button class="btn btn--brand" id="lk-on">شغّل القفل</button>' +
-          (r.lockEnabled ? '<button class="btn btn--ghost" id="lk-off">إلغاء القفل</button>' : '') + '</div>');
+          (r.lockEnabled ? '<button class="btn btn--ghost" id="lk-off">إلغاء القفل</button>' : '') + '</div>' +
+          '<div class="sep"></div>' +
+          '<button class="btn btn--ghost btn--block" id="lk-bio">' + (r.hasBio ? 'البصمة شغالة — إعادة التسجيل' : 'تشغيل فتح بالبصمة') + '</button>');
         $('#lk-on').onclick = function () {
           api('/api/me/lock', { body: { enabled: true, pin: $('#lk-pin').value } })
             .then(function () { closeModal(); toast('القفل اتشغل'); })
             .catch(function (e) { toast(e.message); });
         };
+        $('#lk-bio').onclick = function () { registerBio(); closeModal(); };
         if ($('#lk-off')) $('#lk-off').onclick = function () {
           api('/api/me/lock', { body: { enabled: false } }).then(function () { closeModal(); toast('القفل اتلغى'); });
         };
@@ -1258,11 +1259,8 @@
       $('#app').classList.remove('has-conv');
     };
     $('#btn-conv-menu').onclick = convMenu;
-    $('#btn-call').onclick = function () { startCall('audio'); };
-    $('#btn-vcall').onclick = function () { startCall('video'); };
-    $('#call-accept').onclick = acceptCall;
-    $('#call-end').onclick = function () { endCall(false); };
     $('#lock-go').onclick = unlockApp;
+    $('#lock-bio').onclick = bioUnlock;
     $('#lock-pin').onkeydown = function (e) { if (e.key === 'Enter') unlockApp(); };
     $('#btn-conv-search').onclick = function () {
       var bar = $('#conv-search-bar');
@@ -1698,112 +1696,62 @@
     paint();
   }
 
-  /* ---------- المكالمات ---------- */
-  var call = { pc: null, local: null, peer: null, chatId: null, type: 'audio', incoming: null, active: false };
-
-  function callUI(show, name, state) {
-    var el = $('#call');
-    if (!show) { el.classList.add('hidden'); return; }
-    el.classList.remove('hidden');
-    if (name) $('#call-name').textContent = name;
-    if (state) $('#call-state').textContent = state;
-  }
-
-  function startCall(type) {
-    if (!S.chat || !S.chat.other) return toast('المكالمات للفردي بس دلوقتي');
-    if (!S.ws) return toast('الاتصال بالسيرفر مش جاهز');
-    call.type = type;
-    call.peer = S.chat.other.id;
-    call.chatId = S.chat.id;
-    callUI(true, S.chat.other.name, type === 'video' ? 'فيديو — بيتصل…' : 'بيتصل…');
-    $('#call-accept').classList.add('hidden');
-    getUserMedia(type).then(function (stream) {
-      call.local = stream;
-      $('#call-local').srcObject = stream;
-      var pc = new RTCPeerConnection({ iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] });
-      call.pc = pc;
-      stream.getTracks().forEach(function (t) { pc.addTrack(t, stream); });
-      pc.onicecandidate = function (e) {
-        if (e.candidate) sendCall({ action: 'ice', ice: e.candidate });
-      };
-      pc.ontrack = function (e) {
-        $('#call-remote').srcObject = e.streams[0];
-        $('#call-state').textContent = 'متصل';
-      };
-      return pc.createOffer().then(function (o) { return pc.setLocalDescription(o); }).then(function () {
-        sendCall({ action: 'offer', sdp: pc.localDescription, callType: type });
-      });
-    }).catch(function () { toast('محتاج إذن الكاميرا/المايك'); endCall(true); });
-  }
-
-  function getUserMedia(type) {
-    return navigator.mediaDevices.getUserMedia(type === 'video' ? { audio: true, video: true } : { audio: true });
-  }
-
-  function sendCall(payload) {
-    if (!S.ws) return;
-    payload.type = 'call';
-    payload.to = call.peer;
-    payload.chatId = call.chatId;
-    try { S.ws.send(JSON.stringify(payload)); } catch (e) {}
-  }
-
-  function onCallSignal(m) {
-    if (m.action === 'offer') {
-      if (call.active) { sendCall({ action: 'busy' }); return; }
-      call.incoming = m;
-      call.peer = m.from;
-      call.chatId = m.chatId;
-      call.type = m.callType || 'audio';
-      callUI(true, m.fromName, m.callType === 'video' ? 'مكالمة فيديو واردة' : 'مكالمة صوتية واردة');
-      $('#call-accept').classList.remove('hidden');
-    } else if (m.action === 'answer' && call.pc) {
-      call.pc.setRemoteDescription(new RTCSessionDescription(m.sdp));
-      call.active = true;
-      $('#call-state').textContent = 'متصل';
-    } else if (m.action === 'ice' && call.pc && m.ice) {
-      call.pc.addIceCandidate(new RTCIceCandidate(m.ice)).catch(function () {});
-    } else if (m.action === 'end' || m.action === 'busy' || m.action === 'offline') {
-      toast(m.action === 'offline' ? 'الشخص مش متصل دلوقتي' : m.action === 'busy' ? 'الشخص مشغول' : 'المكالمة اتقفلت');
-      endCall(true);
-    }
-  }
-
-  function acceptCall() {
-    if (!call.incoming) return;
-    var m = call.incoming;
-    $('#call-accept').classList.add('hidden');
-    getUserMedia(call.type).then(function (stream) {
-      call.local = stream;
-      $('#call-local').srcObject = stream;
-      var pc = new RTCPeerConnection({ iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] });
-      call.pc = pc;
-      stream.getTracks().forEach(function (t) { pc.addTrack(t, stream); });
-      pc.onicecandidate = function (e) { if (e.candidate) sendCall({ action: 'ice', ice: e.candidate }); };
-      pc.ontrack = function (e) { $('#call-remote').srcObject = e.streams[0]; $('#call-state').textContent = 'متصل'; };
-      return pc.setRemoteDescription(new RTCSessionDescription(m.sdp))
-        .then(function () { return pc.createAnswer(); })
-        .then(function (a) { return pc.setLocalDescription(a); })
-        .then(function () { sendCall({ action: 'answer', sdp: pc.localDescription }); call.active = true; });
-    }).catch(function () { toast('محتاج إذن الكاميرا/المايك'); sendCall({ action: 'end' }); endCall(true); });
-  }
-
-  function endCall(silent) {
-    if (!silent && S.ws) sendCall({ action: 'end' });
-    if (call.pc) { try { call.pc.close(); } catch (e) {} }
-    if (call.local) call.local.getTracks().forEach(function (t) { t.stop(); });
-    call = { pc: null, local: null, peer: null, chatId: null, type: 'audio', incoming: null, active: false };
-    callUI(false);
-  }
-
   /* ---------- القفل ---------- */
   function checkLock() {
     return api('/api/me/lock').then(function (r) {
       if (r.lockEnabled) {
         $('#lock').classList.remove('hidden');
+        S.hasBio = !!r.hasBio;
+        var bio = $('#lock-bio');
+        if (bio) {
+          if (S.hasBio && window.PublicKeyCredential) bio.classList.remove('hidden');
+          else bio.classList.add('hidden');
+        }
         setTimeout(function () { $('#lock-pin').focus(); }, 200);
       }
     }).catch(function () {});
+  }
+
+  function b64(buf) { return btoa(String.fromCharCode.apply(null, new Uint8Array(buf))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); }
+  function unb64(str) { var s2 = str.replace(/-/g, '+').replace(/_/g, '/'); var pad = s2 + '==='.slice((s2.length + 3) % 4); var raw = atob(pad); var arr = new Uint8Array(raw.length); for (var i = 0; i < raw.length; i++) arr[i] = raw.charCodeAt(i); return arr; }
+
+  function registerBio() {
+    if (!window.PublicKeyCredential) return toast('الجهاز مش بيدعم البصمة');
+    var challenge = crypto.getRandomValues(new Uint8Array(32));
+    navigator.credentials.create({
+      publicKey: {
+        challenge: challenge,
+        rp: { name: S.config.appName || 'Chats', id: location.hostname },
+        user: { id: crypto.getRandomValues(new Uint8Array(16)), name: S.me.username, displayName: S.me.name },
+        pubKeyCredParams: [{ type: 'public-key', alg: -7 }, { type: 'public-key', alg: -257 }],
+        authenticatorSelection: { authenticatorAttachment: 'platform', userVerification: 'required' },
+        timeout: 60000
+      }
+    }).then(function (cred) {
+      return api('/api/me/webauthn', { body: { credentialId: b64(cred.rawId) } });
+    }).then(function () { toast('البصمة اتشغلت'); })
+      .catch(function () { toast('مش قادر أشغل البصمة على الجهاز ده'); });
+  }
+
+  function bioUnlock() {
+    api('/api/me/lock').then(function (r) {
+      if (!r.hasBio) return toast('مفيش بصمة مسجلة');
+      var challenge = crypto.getRandomValues(new Uint8Array(32));
+      return navigator.credentials.get({
+        publicKey: {
+          challenge: challenge,
+          timeout: 60000,
+          userVerification: 'required',
+          allowCredentials: [{ type: 'public-key', id: unb64(r.bioId) }]
+        }
+      }).then(function (assertion) {
+        if (assertion) {
+          $('#lock').classList.add('hidden');
+          $('#lock-pin').value = '';
+          toast('أهلاً بيك');
+        }
+      });
+    }).catch(function () { toast('البصمة مرفوضة'); });
   }
 
   function unlockApp() {
