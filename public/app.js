@@ -18,7 +18,13 @@
     authTab: 'login',
     sideQuery: '',
     convQuery: '',
-    picking: []
+    picking: [],
+    folders: [],
+    activeFolder: null,
+    showArchived: false,
+    pins: [],
+    lang: localStorage.getItem('lang') || 'ar',
+    theme: localStorage.getItem('theme') || 'light'
   };
 
   var $ = function (s, r) { return (r || document).querySelector(s); };
@@ -200,11 +206,18 @@
         $('#auth').classList.add('hidden');
         $('#app').classList.remove('hidden');
         $('#me-avatar-mini').outerHTML = avatarHTML(S.me, 'avatar avatar--xs').replace('class="avatar avatar--xs"', 'class="avatar avatar--xs" id="me-avatar-mini"');
-        return loadChats();
+        return loadChats().then(loadFolders);
       })
       .then(function () {
         connectWS();
         hideSplash();
+        var jm = location.search.match(/[?&]join=([a-z0-9]+)/i);
+        if (jm) {
+          api('/api/join', { body: { code: jm[1] } }).then(function (r) {
+            history.replaceState(null, '', '/');
+            return loadChats().then(function () { openChat(r.chat.id); });
+          }).catch(function (e) { toast(e.message); });
+        }
         if (S.chat) openChat(S.chat.id, true);
       })
       .catch(function () {
@@ -223,18 +236,30 @@
     });
   }
 
+  function loadFolders() {
+    return api('/api/folders').then(function (r) { S.folders = r.folders; renderFolders(); }).catch(function () {});
+  }
+
   function renderChats() {
     var q = S.sideQuery.toLowerCase();
+    var showArchived = S.showArchived === true;
+    var folderChats = null;
+    if (S.activeFolder) {
+      var f = (S.folders || []).find(function (x) { return x.id === S.activeFolder; });
+      folderChats = f ? f.chatIds : [];
+    }
     var list = S.chats.filter(function (c) {
+      if (!!c.archived !== showArchived) return false;
+      if (folderChats && folderChats.indexOf(c.id) < 0) return false;
       if (!q) return true;
       return (c.title || '').toLowerCase().indexOf(q) > -1 || (c.lastMessage && (c.lastMessage.body || '').toLowerCase().indexOf(q) > -1);
     });
     var html = list.map(function (c) {
       var lm = c.lastMessage;
-      var preview = lm ? (lm.type === 'text' ? lm.body : lm.type === 'image' ? 'صورة' : lm.type === 'video' ? 'فيديو' : lm.type === 'audio' ? 'رسالة صوتية' : 'ملف') : 'ابدأ المحادثة';
+      var preview = lm ? (lm.type === 'text' ? lm.body : lm.type === 'image' ? '📷 صورة' : lm.type === 'video' ? '🎬 فيديو' : lm.type === 'audio' ? '🎤 رسالة صوتية' : lm.type === 'poll' ? '📊 استطلاع' : '📎 ملف') : 'ابدأ المحادثة';
       if (lm && lm.sender && c.type === 'group' && lm.type === 'text') preview = lm.sender.name.split(' ')[0] + ': ' + preview;
       if (lm && lm.deleted) preview = 'رسالة محذوفة';
-      var badge = c.unread ? '<span class="badge' + (c.muted ? ' badge--mute' : '') + '">' + (c.unread > 99 ? '99+' : c.unread) + '</span>' : (c.muted ? '<span class="badge badge--mute"></span>' : '');
+      var badge = c.unread ? '<span class="badge' + (c.muted ? ' badge--mute' : '') + '">' + (c.unread > 99 ? '99+' : c.unread) + '</span>' : (c.muted ? '<span class="badge badge--mute">🔕</span>' : '');
       return '<div class="chat-row' + (S.chat && S.chat.id === c.id ? ' is-on' : '') + '" data-chat="' + c.id + '">' +
         avatarHTML({ name: c.title, avatar: c.avatar }) +
         '<div class="chat-row__body">' +
@@ -243,7 +268,21 @@
           '<div class="chat-row__bottom"><div class="chat-row__msg">' + esc(preview) + '</div>' + badge + '</div>' +
         '</div></div>';
     }).join('');
-    $('#chat-list').innerHTML = html || '<div style="padding:30px;text-align:center;color:var(--muted);font-size:13px">مفيش محادثات لسه. اضغط ✚ وابدأ.</div>';
+    $('#chat-list').innerHTML = html || '<div style="padding:30px;text-align:center;color:var(--muted);font-size:13px">' + (showArchived ? 'مفيش محادثات مؤرشفة' : 'مفيش محادثات لسه. اضغط ✚ وابدأ.') + '</div>';
+    renderFolders();
+    applyLang();
+  }
+
+  function renderFolders() {
+    var el = $('#folders');
+    if (!el) return;
+    var html = '<button class="folder-chip' + (!S.activeFolder && !S.showArchived ? ' is-on' : '') + '" data-folder="all">الكل</button>';
+    (S.folders || []).forEach(function (f) {
+      html += '<button class="folder-chip' + (S.activeFolder === f.id ? ' is-on' : '') + '" data-folder="' + f.id + '">' + esc(f.emoji || '📁') + ' ' + esc(f.name) + '</button>';
+    });
+    html += '<button class="folder-chip' + (S.showArchived ? ' is-on' : '') + '" data-folder="archived">🗄 المؤرشف</button>';
+    html += '<button class="folder-chip" data-folder="new">+ مجلد</button>';
+    el.innerHTML = html;
   }
 
   /* ---------- المحادثة ---------- */
@@ -265,6 +304,11 @@
       $('#conv').classList.remove('hidden');
       $('#app').classList.add('has-conv');
       api('/api/chats/' + id + '/read', { body: {} }).catch(function () {});
+      S.pins = [];
+      loadPins();
+      if (S.chat && S.chat.type === 'direct' && S.chat.other) {
+        api('/api/users/' + S.chat.other.id).then(function (r) { S.chatBlocked = r.blocked; }).catch(function () {});
+      }
       var c = S.chats.find(function (x) { return x.id === Number(id); });
       if (c) { c.unread = 0; renderChats(); }
       setTimeout(function () { scrollBottom(); }, 30);
@@ -293,17 +337,30 @@
   function bubbleHTML(m) {
     var mine = S.me && m.sender && m.sender.id === S.me.id;
     var cls = 'msg ' + (mine ? 'msg--out' : 'msg--in') + (m.deleted ? ' msg--deleted' : '');
-    var inner = '';
     if (m.type === 'deleted') {
-      inner = '<div class="bubble">رسالة محذوفة</div>';
-      return '<div class="' + cls + '" data-msg="' + m.id + '">' + inner + '</div>';
+      return '<div class="' + cls + '" data-msg="' + m.id + '"><div class="bubble">🚫 رسالة محذوفة</div></div>';
     }
+    var inner = '';
     if (m.reply) {
       inner += '<div class="reply-quote"><b>' + esc(m.reply.senderName) + '</b><span>' +
-        esc(m.reply.type === 'text' ? m.reply.body : m.reply.type === 'image' ? 'صورة' : m.reply.type === 'video' ? 'فيديو' : m.reply.type === 'audio' ? 'رسالة صوتية' : (m.reply.file_name || 'ملف')) +
+        esc(m.reply.type === 'text' ? m.reply.body : m.reply.type === 'image' ? '📷 صورة' : m.reply.type === 'video' ? '🎬 فيديو' : m.reply.type === 'audio' ? '🎤 رسالة صوتية' : (m.reply.file_name || '📎 ملف')) +
         '</span></div>';
     }
     if (S.chat && S.chat.type === 'group' && !mine) inner += '<div class="bubble__sender">' + esc(m.sender.name) + '</div>';
+
+    if (m.type === 'poll' && m.poll) {
+      var total = m.poll.total || 1;
+      inner += '<div class="poll"><div class="poll__q">' + esc(m.poll.question) + '</div>' +
+        m.poll.options.map(function (o, i) {
+          var pct = Math.round((o.count / total) * 100);
+          var mineV = o.users.indexOf(S.me.id) > -1;
+          return '<button class="poll__opt" data-vote="' + m.poll.id + ':' + i + '">' +
+            '<span class="poll__fill" style="width:' + pct + '%"></span>' +
+            '<span class="poll__txt"><span>' + (mineV ? '✓ ' : '') + esc(o.label) + '</span><span>' + pct + '%</span></span></button>';
+        }).join('') +
+        '<div class="poll__total">' + (m.poll.total || 0) + ' صوت</div></div>';
+    }
+
     var media = '';
     if (m.type === 'image' && m.file) media = '<img class="media" src="' + esc(m.file.url) + '" alt="" loading="lazy" data-full="' + esc(m.file.url) + '">';
     else if (m.type === 'video' && m.file) media = '<video src="' + esc(m.file.url) + '" controls preload="metadata" playsinline></video>';
@@ -313,9 +370,16 @@
         '<div class="filecard__ico"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M21 11.5l-8.5 8.5a5 5 0 0 1-7-7l8-8a3.4 3.4 0 0 1 4.8 4.8l-8 8a1.8 1.8 0 0 1-2.6-2.6l7.4-7.4"/></svg></div><div><div class="filecard__name">' + esc(m.file.name || 'ملف') + '</div>' +
         '<div class="filecard__size">' + sizeStr(m.file.size) + '</div></div></a>';
     }
-    if (m.body) inner += '<div class="text">' + esc(m.body) + '</div>';
+    if (m.body && m.type !== 'poll') inner += '<div class="text">' + esc(m.body) + '</div>';
     if (media) inner += media;
-    inner += '<div class="bubble__meta">' + timeStr(m.createdAt) + (mine ? ' ✓✓' : '') + '</div>';
+
+    if (m.reactions && m.reactions.length) {
+      inner += '<div class="reacts">' + m.reactions.map(function (r) {
+        return '<span class="react' + (r.users.indexOf(S.me.id) > -1 ? ' is-me' : '') + '" data-react="' + m.id + ':' + r.emoji + '">' + r.emoji + ' ' + r.count + '</span>';
+      }).join('') + '</div>';
+    }
+
+    inner += '<div class="bubble__meta">' + (m.pinned ? '<span class="edited">مثبتة · </span>' : '') + timeStr(m.createdAt) + (m.editedAt ? ' · <span class="edited">معدّلة</span>' : '') + (mine ? ' ✓✓' : '') + '</div>';
     return '<div class="' + cls + '" data-msg="' + m.id + '">' +
       (mine ? '' : avatarHTML(m.sender, 'avatar avatar--sm')) +
       '<div class="bubble' + (media ? ' bubble--media' : '') + '">' + inner + '</div>' +
@@ -331,7 +395,7 @@
       if (d !== lastDay) { html += '<div class="daysep">' + esc(d) + '</div>'; lastDay = d; }
       html += bubbleHTML(m);
     });
-    box.innerHTML = html || '<div style="text-align:center;color:var(--muted);font-size:13px;margin-top:40px">مفيش رسايل لسه — اكتب أول رسالة 👋</div>';
+    box.innerHTML = html || '<div style="text-align:center;color:var(--muted);font-size:13px;margin-top:40px">مفيش رسايل لسه — اكتب أول رسالة</div>';
   }
   function appendMessage(m) {
     if (S.messages.some(function (x) { return x.id === m.id; })) return;
@@ -472,20 +536,54 @@
     openSheet(
       '<div class="profile">' + avatarHTML(u, 'avatar avatar--lg') +
       '<div><div class="profile__name">' + esc(u.name) + '</div><div class="profile__user">@' + esc(u.username) + '</div></div></div>' +
+      '<div class="seg" id="pf-status">' +
+        '<button data-s="online" class="' + (u.status === 'online' || !u.status ? 'is-on' : '') + '">متصل</button>' +
+        '<button data-s="busy" class="' + (u.status === 'busy' ? 'is-on' : '') + '">مشغول</button>' +
+        '<button data-s="away" class="' + (u.status === 'away' ? 'is-on' : '') + '">بعيد</button>' +
+      '</div>' +
       '<label class="field"><span>الاسم</span><input id="pf-name" type="text" value="' + esc(u.name) + '"></label>' +
       '<label class="field" style="margin-top:8px"><span>نبذة</span><input id="pf-bio" type="text" value="' + esc(u.bio || '') + '" placeholder="حاجة عنك"></label>' +
       '<div class="field--row" style="margin-top:10px"><input type="file" id="pf-avatar" accept="image/*" class="hidden"><button class="btn btn--ghost btn--sm" id="pf-avatar-btn">تغيير الصورة</button>' +
       '<button class="btn btn--brand btn--sm" id="pf-save">حفظ</button></div>' +
       '<div class="sep"></div>' +
+      '<div class="switch"><span>الوضع الليلي</span><div class="sw' + (document.documentElement.getAttribute('data-theme') === 'dark' ? ' is-on' : '') + '" id="pf-theme"></div></div>' +
+      '<div class="switch"><span>English</span><div class="sw' + (S.lang === 'en' ? ' is-on' : '') + '" id="pf-lang"></div></div>' +
+      '<div class="sep"></div>' +
       '<button class="row" id="pf-notif">تشغيل الإشعارات</button>' +
+      '<button class="row" id="pf-folders">المجلدات</button>' +
+      '<button class="row" id="pf-blocked">قائمة المحظورين</button>' +
       '<button class="row" id="pf-pass">تغيير الباسورد</button>' +
-      (u.role === 'admin' ? '<button class="row" id="pf-admin">لوحة الإدارة</button>' : '') +
+      '<button class="row" id="pf-pages">الشروط والسياسة</button>' +
+      (u.role === 'admin' || u.role === 'moderator' ? '<button class="row" id="pf-admin">لوحة الإدارة</button>' : '') +
       '<div class="sep"></div>' +
       '<button class="row row--danger" id="pf-logout">تسجيل الخروج</button>'
     );
+    $$('#pf-status button').forEach(function (b) {
+      b.onclick = function () {
+        api('/api/me/status', { body: { status: b.getAttribute('data-s') } }).then(function (r) {
+          S.me = Object.assign(S.me, r.user);
+          $$('#pf-status button').forEach(function (x) { x.classList.remove('is-on'); });
+          b.classList.add('is-on');
+          updateStatusLine();
+          toast('الحالة اتغيرت');
+        });
+      };
+    });
+    $('#pf-theme').onclick = function () {
+      var dark = document.documentElement.getAttribute('data-theme') === 'dark';
+      setTheme(dark ? 'light' : 'dark');
+      this.classList.toggle('is-on', !dark);
+    };
+    $('#pf-lang').onclick = function () {
+      S.lang = S.lang === 'en' ? 'ar' : 'en';
+      localStorage.setItem('lang', S.lang);
+      this.classList.toggle('is-on', S.lang === 'en');
+      applyLang();
+      renderChats();
+    };
     $('#pf-save').onclick = function () {
       api('/api/me', { body: { name: $('#pf-name').value, bio: $('#pf-bio').value } })
-        .then(function (r) { S.me = r.user; toast('تم الحفظ'); closeSheet(); loadChats(); })
+        .then(function (r) { S.me = Object.assign(S.me, r.user); toast('تم الحفظ'); closeSheet(); loadChats(); })
         .catch(function (e) { toast(e.message); });
     };
     $('#pf-avatar-btn').onclick = function () { $('#pf-avatar').click(); };
@@ -494,9 +592,12 @@
       var fd = new FormData(); fd.append('file', f);
       api('/api/upload', { body: fd }).then(function (r) {
         return api('/api/me', { body: { avatar: r.url } });
-      }).then(function (r) { S.me = r.user; toast('تم تغيير الصورة'); closeSheet(); }).catch(function (e) { toast(e.message); });
+      }).then(function (r) { S.me = Object.assign(S.me, r.user); toast('تم تغيير الصورة'); closeSheet(); }).catch(function (e) { toast(e.message); });
     };
     $('#pf-notif').onclick = enableNotifications;
+    $('#pf-folders').onclick = function () { closeSheet(); foldersSheet(); };
+    $('#pf-blocked').onclick = function () { closeSheet(); blockedSheet(); };
+    $('#pf-pages').onclick = function () { closeSheet(); pagesSheet(); };
     $('#pf-pass').onclick = function () {
       openModal('<h3>تغيير الباسورد</h3><label class="field"><span>الباسورد الحالي</span><input id="pw-old" type="password"></label>' +
         '<label class="field" style="margin-top:8px"><span>الباسورد الجديد</span><input id="pw-new" type="password"></label>' +
@@ -643,27 +744,168 @@
     var m = S.messages.find(function (x) { return x.id === id; });
     if (!m) return;
     var mine = m.sender && m.sender.id === S.me.id;
+    var EMO = ['❤️', '👍', '😂', '😮', '😢', '🙏'];
     openSheet('<h3>' + (mine ? 'رسالتك' : esc(m.sender.name)) + '</h3>' +
+      '<div class="reactbar">' + EMO.map(function (e) { return '<button data-emo="' + e + '">' + e + '</button>'; }).join('') + '</div>' +
       '<button class="row" id="mm-reply">رد</button>' +
+      (mine && m.type === 'text' && !m.deleted ? '<button class="row" id="mm-edit">تعديل الرسالة</button>' : '') +
+      (m.type !== 'deleted' ? '<button class="row" id="mm-pin">' + (m.pinned ? 'إلغاء التثبيت' : 'تثبيت في المحادثة') + '</button>' : '') +
       (m.type === 'text' ? '<button class="row" id="mm-copy">نسخ</button>' : '') +
       (m.file ? '<button class="row" id="mm-open">فتح الملف</button>' : '') +
       (mine ? '<button class="row row--danger" id="mm-del">حذف</button>' : '<button class="row row--danger" id="mm-report">إبلاغ</button>'));
+    $$('#sheet-panel [data-emo]').forEach(function (b) {
+      b.onclick = function () {
+        api('/api/messages/' + m.id + '/react', { body: { emoji: b.getAttribute('data-emo') } })
+          .then(function (r) { replaceMessage(r.message); closeSheet(); });
+      };
+    });
     $('#mm-reply').onclick = function () { S.reply = m; renderReplyBar(); closeSheet(); $('#composer-input').focus(); };
+    if ($('#mm-edit')) $('#mm-edit').onclick = function () {
+      openModal('<h3>تعديل الرسالة</h3><textarea class="ta" id="ed-body">' + esc(m.body) + '</textarea>' +
+        '<div class="field--row" style="margin-top:12px"><button class="btn btn--brand" id="ed-save">حفظ</button><button class="btn btn--ghost" id="ed-cancel">إلغاء</button></div>');
+      $('#ed-cancel').onclick = closeModal;
+      $('#ed-save').onclick = function () {
+        api('/api/messages/' + m.id + '/edit', { body: { body: $('#ed-body').value } })
+          .then(function (r) { replaceMessage(r.message); closeModal(); closeSheet(); toast('اتعدلت'); })
+          .catch(function (e) { toast(e.message); });
+      };
+    };
+    if ($('#mm-pin')) $('#mm-pin').onclick = function () {
+      api('/api/messages/' + m.id + '/pin', { body: { pinned: !m.pinned } })
+        .then(function (r) { replaceMessage(r.message); closeSheet(); toast(r.message.pinned ? 'اتثبتت' : 'التثبيت اتلغى'); loadPins(); });
+    };
     if ($('#mm-copy')) $('#mm-copy').onclick = function () {
       navigator.clipboard.writeText(m.body).then(function () { toast('اتنقلت'); closeSheet(); });
     };
     if ($('#mm-open')) $('#mm-open').onclick = function () { window.open(m.file.url, '_blank'); closeSheet(); };
     if ($('#mm-del')) $('#mm-del').onclick = function () {
       api('/api/messages/' + m.id + '/delete', { body: {} }).then(function (r) {
-        var i = S.messages.findIndex(function (x) { return x.id === m.id; });
-        if (i > -1) S.messages[i] = r.message;
-        renderMessages(); closeSheet(); toast('اتحذفت');
+        replaceMessage(r.message); closeSheet(); toast('اتحذفت');
       });
     };
     if ($('#mm-report')) $('#mm-report').onclick = function () {
       api('/api/reports', { body: { messageId: m.id, reason: 'بلاغ على رسالة' } }).then(function () {
         closeSheet(); toast('تم الإبلاغ');
       });
+    };
+  }
+
+  function replaceMessage(msg) {
+    var i = S.messages.findIndex(function (x) { return x.id === msg.id; });
+    if (i > -1) { S.messages[i] = msg; renderMessages(); }
+  }
+
+  function loadPins() {
+    if (!S.chat) return;
+    api('/api/chats/' + S.chat.id + '/pins').then(function (r) {
+      S.pins = r.pins;
+      var bar = $('#pinbar');
+      if (!bar) return;
+      if (!r.pins.length) { bar.classList.add('hidden'); return; }
+      bar.classList.remove('hidden');
+      var p = r.pins[0];
+      $('#pin-text').textContent = (p.type === 'text' ? p.body : 'مرفق') + ' — ' + p.sender.name;
+      bar.onclick = function () { pinSheet(); };
+    });
+  }
+
+  function pinSheet() {
+    openSheet('<h3>الرسائل المثبتة</h3>' + ((S.pins || []).length ? S.pins.map(function (p) {
+      return '<div class="member-row"><div style="flex:1"><div style="font-size:13.5px">' + esc(p.type === 'text' ? p.body : '📎 مرفق') + '</div>' +
+        '<div style="font-size:11px;color:var(--muted)">' + esc(p.sender.name) + '</div></div>' +
+        '<button class="btn btn--ghost btn--sm" data-unpin="' + p.id + '">إلغاء</button></div>';
+    }).join('') : '<p style="color:var(--muted);font-size:13px">مفيش رسائل مثبتة</p>'));
+    $$('#sheet-panel [data-unpin]').forEach(function (b) {
+      b.onclick = function () {
+        api('/api/messages/' + b.getAttribute('data-unpin') + '/pin', { body: { pinned: false } })
+          .then(function () { closeSheet(); loadPins(); });
+      };
+    });
+  }
+
+  function convMenu() {
+    if (!S.chat) return;
+    var isGroup = S.chat.type === 'group';
+    openSheet('<h3>' + esc(S.chat.title) + '</h3>' +
+      '<button class="row" id="cm-pins">📌 الرسائل المثبتة</button>' +
+      '<button class="row" id="cm-search">🔍 بحث في المحادثة</button>' +
+      '<div style="padding:6px 8px"><div style="font-size:12.5px;color:var(--muted);margin-bottom:4px">الإشعارات</div>' +
+        '<div class="seg" id="cm-notify">' +
+          '<button data-n="all" class="' + (S.chat.notify === 'all' ? 'is-on' : '') + '">الكل</button>' +
+          '<button data-n="mentions" class="' + (S.chat.notify === 'mentions' ? 'is-on' : '') + '">الإشارات</button>' +
+          '<button data-n="none" class="' + (S.chat.notify === 'none' ? 'is-on' : '') + '">مكتوم</button>' +
+        '</div></div>' +
+      '<button class="row" id="cm-archive">' + (S.chat.archived ? '📤 إلغاء الأرشفة' : '🗄 أرشفة المحادثة') + '</button>' +
+      '<button class="row" id="cm-poll">📊 استطلاع رأي</button>' +
+      '<button class="row" id="cm-schedule">⏰ جدولة رسالة</button>' +
+      (isGroup ? '<button class="row" id="cm-invite">🔗 لينك دعوة</button><button class="row" id="cm-members">👥 الأعضاء والصلاحيات</button><button class="row" id="cm-add">➕ إضافة أعضاء</button>' : '<button class="row" id="cm-block">' + (S.chatBlocked ? '✅ إلغاء الحظر' : '🚫 حظر المستخدم') + '</button>') +
+      '<button class="row" id="cm-report">⚠️ الإبلاغ عن مشكلة</button>' +
+      '<div class="sep"></div>' +
+      (isGroup ? '<button class="row row--danger" id="cm-leave">🚪 مغادرة الجروب</button>' : ''));
+    $('#cm-pins').onclick = function () { closeSheet(); loadPins(); pinSheet(); };
+    $('#cm-search').onclick = function () { closeSheet(); $('#conv-search-bar').classList.remove('hidden'); $('#conv-search-input').focus(); };
+    $$('#cm-notify button').forEach(function (b) {
+      b.onclick = function () {
+        api('/api/chats/' + S.chat.id + '/notify', { body: { level: b.getAttribute('data-n') } }).then(function (r) {
+          S.chat = r.chat; updateChat(r.chat); closeSheet(); toast('اتحفظ');
+        });
+      };
+    });
+    $('#cm-archive').onclick = function () {
+      api('/api/chats/' + S.chat.id + '/archive', { body: { archived: !S.chat.archived } }).then(function (r) {
+        S.chat = r.chat; updateChat(r.chat); closeSheet();
+        toast(r.chat.archived ? 'اتأرشفت' : 'خرجت من الأرشيف');
+        if (r.chat.archived) { $('#app').classList.remove('has-conv'); }
+        loadChats();
+      });
+    };
+    $('#cm-poll').onclick = function () { closeSheet(); pollSheet(); };
+    $('#cm-schedule').onclick = function () { closeSheet(); scheduleSheet(); };
+    $('#cm-report').onclick = function () { closeSheet(); reportSheet(); };
+    if (isGroup) {
+      $('#cm-invite').onclick = function () {
+        api('/api/chats/' + S.chat.id + '/invite', { body: {} }).then(function (r) {
+          var link = location.origin + '/?join=' + r.code;
+          openModal('<h3>لينك الدعوة</h3><p style="font-size:13px;color:var(--muted)">أي حد يفتح اللينك ده وينضم للجروب.</p>' +
+            '<input id="inv-link" readonly value="' + esc(link) + '" style="width:100%;border:1.5px solid var(--line);border-radius:12px;padding:10px;font-size:13px;background:var(--bg-2)">' +
+            '<div class="field--row" style="margin-top:12px"><button class="btn btn--brand" id="inv-copy">نسخ</button><button class="btn btn--ghost" id="inv-close">إغلاق</button></div>');
+          $('#inv-close').onclick = closeModal;
+          $('#inv-copy').onclick = function () { navigator.clipboard.writeText(link).then(function () { toast('اتنقل'); }); };
+        });
+      };
+      $('#cm-members').onclick = function () { closeSheet(); membersSheet(); };
+      $('#cm-add').onclick = function () { closeSheet(); addMembersSheet(); };
+      $('#cm-leave').onclick = function () {
+        api('/api/chats/' + S.chat.id + '/leave', { body: {} }).then(function () {
+          closeSheet(); S.chat = null; $('#conv').classList.add('hidden'); $('#empty').classList.remove('hidden');
+          $('#app').classList.remove('has-conv'); loadChats();
+        });
+      };
+    } else if (S.chat.other) {
+      $('#cm-block').onclick = function () {
+        api('/api/users/' + S.chat.other.id + '/block', { body: { blocked: !S.chatBlocked } }).then(function () {
+          S.chatBlocked = !S.chatBlocked; closeSheet(); toast(S.chatBlocked ? 'المستخدم اتحظر' : 'الحظر اتلغى');
+        });
+      };
+    }
+  }
+
+  function updateChat(chat) {
+    var i = S.chats.findIndex(function (c) { return c.id === chat.id; });
+    if (i > -1) S.chats[i] = chat; else S.chats.unshift(chat);
+    renderChats();
+  }
+
+  function reportSheet() {
+    openModal('<h3>الإبلاغ</h3><p style="font-size:13px;color:var(--muted)">اكتب المشكلة وهتوصل للإدارة.</p>' +
+      '<textarea class="ta" id="rp-text" placeholder="تفاصيل المشكلة"></textarea>' +
+      '<div class="field--row" style="margin-top:12px"><button class="btn btn--brand" id="rp-send">إرسال البلاغ</button><button class="btn btn--ghost" id="rp-cancel">إلغاء</button></div>');
+    $('#rp-cancel').onclick = closeModal;
+    $('#rp-send').onclick = function () {
+      var last = S.messages[S.messages.length - 1];
+      api('/api/reports', { body: { messageId: last ? last.id : null, reason: $('#rp-text').value } })
+        .then(function () { closeModal(); toast('تم إرسال البلاغ'); })
+        .catch(function (e) { toast(e.message); });
     };
   }
 
@@ -686,6 +928,9 @@
           '<button class="admin__tab" data-t="users">المستخدمين</button>' +
           '<button class="admin__tab" data-t="reports">البلاغات</button>' +
           '<button class="admin__tab" data-t="broadcast">إشعار جماعي</button>' +
+          '<button class="admin__tab" data-t="mod">إشراف</button>' +
+          '<button class="admin__tab" data-t="pages">الصفحات</button>' +
+          '<button class="admin__tab" data-t="log">السجل</button>' +
         '</div><div id="ad-body"></div>' +
       '</div>';
     el.classList.remove('hidden');
@@ -766,6 +1011,7 @@
                 '<td>' + (u.banned ? '<span class="pill pill--off">محظور</span>' : '<span class="pill pill--on">نشط</span>') + '</td>' +
                 '<td style="text-align:end">' + (u.role === 'admin' ? '' :
                   '<button class="btn btn--sm ' + (u.banned ? 'btn--ghost' : 'btn--danger') + '" data-ban="' + u.id + '" data-v="' + (u.banned ? '0' : '1') + '">' + (u.banned ? 'فك الحظر' : 'حظر') + '</button>' +
+                  ' <button class="btn btn--ghost btn--sm" data-moder="' + u.id + '">مشرف</button>' +
                   ' <button class="btn btn--ghost btn--sm" data-admin="' + u.id + '" data-v="1">أدمن</button>') + '</td></tr>';
             }).join('') + '</table>';
         });
@@ -778,6 +1024,9 @@
         if (b.hasAttribute('data-ban')) {
           api('/api/admin/users/' + b.getAttribute('data-ban') + '/ban', { body: { banned: b.getAttribute('data-v') === '1' } })
             .then(function () { loadUsers(); toast('تم'); });
+        } else if (b.hasAttribute('data-moder')) {
+          api('/api/admin/users/' + b.getAttribute('data-moder') + '/role', { body: { role: 'moderator', perms: ['reports', 'delete'] } })
+            .then(function () { loadUsers(); toast('بقى مشرف'); });
         } else if (b.hasAttribute('data-admin')) {
           api('/api/admin/users/' + b.getAttribute('data-admin') + '/make-admin', { body: { admin: true } })
             .then(function () { loadUsers(); toast('بقى أدمن'); });
@@ -791,13 +1040,68 @@
             ' <span class="pill ' + (x.status === 'open' ? 'pill--off' : 'pill--on') + '">' + (x.status === 'open' ? 'مفتوح' : 'اتحل') + '</span></div>' +
             '<div style="font-size:13.5px;margin:4px 0">' + esc(x.reason) + '</div>' +
             (x.message ? '<div style="font-size:12.5px;color:var(--muted)">الرسالة: ' + esc(x.message.body || x.message.type) + ' — من ' + esc(x.sender || '') + '</div>' : '') +
-            (x.status === 'open' ? '<button class="btn btn--ghost btn--sm" data-res="' + x.id + '" style="margin-top:6px">تم الحل</button>' : '') +
+            (x.status === 'open' ? '<div class="field--row" style="margin-top:6px"><button class="btn btn--ghost btn--sm" data-dec="' + x.id + ':dismiss">تجاهل</button>' +
+              (x.message ? '<button class="btn btn--danger btn--sm" data-dec="' + x.id + ':delete_message">حذف الرسالة</button>' : '') +
+              (x.sender ? '<button class="btn btn--danger btn--sm" data-dec="' + x.id + ':ban_user">حظر المرسل</button>' : '') + '</div>' : '') +
             '</div>';
         }).join('') : '<p style="color:var(--muted);font-size:13px">مفيش بلاغات</p>') + '</div>';
         body.onclick = function (e) {
-          var b = e.target.closest('[data-res]'); if (!b) return;
-          api('/api/admin/reports/' + b.getAttribute('data-res'), { body: { status: 'resolved' } }).then(renderAdmin);
+          var b = e.target.closest('[data-dec]'); if (!b) return;
+          var p = b.getAttribute('data-dec').split(':');
+          api('/api/admin/reports/' + p[0] + '/decision', { body: { action: p[1] } }).then(function () { renderAdmin(); toast('اتحفظ القرار'); });
         };
+      });
+    } else if (adminTab === 'mod') {
+      api('/api/admin/settings').then(function (r) {
+        var c = r.settings;
+        body.innerHTML = '<div class="card"><h4>وضع الصيانة</h4>' +
+          '<div class="switch"><span>إيقاف التطبيق مؤقتاً (الأدمن بس اللي يقدر يدخل)</span><div class="sw' + (c.maintenance ? ' is-on' : '') + '" id="md-maint"></div></div></div>' +
+          '<div class="card"><h4>حدود الإرسال</h4>' +
+          '<label class="field"><span>أقصى عدد رسائل في الدقيقة للمستخدم (٠ = بدون حد)</span><input id="md-rate" type="number" min="0" max="120" value="' + (c.rateLimit || 0) + '"></label></div>' +
+          '<div class="card"><h4>كلمات ممنوعة</h4>' +
+          '<label class="field"><span>اكتب الكلمات مفصولة بفاصلة</span><textarea class="ta" id="md-words" placeholder="كلمة، كلمة تانية">' + esc(c.bannedWords || '') + '</textarea></label>' +
+          '<button class="btn btn--brand btn--block" id="md-save" style="margin-top:10px">حفظ</button></div>' +
+          '<div class="card"><h4>نسخة احتياطية</h4><p style="font-size:12.5px;color:var(--muted)">تنزيل نسخة كاملة من قاعدة البيانات دلوقتي.</p>' +
+          '<button class="btn btn--ghost" id="md-backup">تنزيل نسخة</button></div>';
+        $('#md-save').onclick = function () {
+          api('/api/admin/settings', { body: {
+            maintenance: $('#md-maint').classList.contains('is-on'),
+            rateLimit: Number($('#md-rate').value) || 0,
+            bannedWords: $('#md-words').value
+          } }).then(function (r) { applyConfig(r.settings); toast('اتحفظ'); });
+        };
+        $('#md-maint').onclick = function () { this.classList.toggle('is-on'); };
+        $('#md-backup').onclick = function () {
+          fetch('/api/admin/backup', { headers: { Authorization: 'Bearer ' + S.token } })
+            .then(function (r) { return r.blob(); })
+            .then(function (b) {
+              var a = document.createElement('a');
+              a.href = URL.createObjectURL(b);
+              a.download = 'chat-backup.db';
+              a.click();
+              toast('النسخة اتنزلت');
+            });
+        };
+      });
+    } else if (adminTab === 'pages') {
+      api('/api/admin/settings').then(function (r) {
+        var c = r.settings;
+        body.innerHTML = '<div class="card"><h4>الشروط والأحكام</h4>' +
+          '<textarea class="ta" id="pg-terms" style="min-height:140px">' + esc(c.terms || '') + '</textarea></div>' +
+          '<div class="card"><h4>سياسة الخصوصية</h4>' +
+          '<textarea class="ta" id="pg-privacy" style="min-height:140px">' + esc(c.privacy || '') + '</textarea></div>' +
+          '<button class="btn btn--brand btn--block" id="pg-save">حفظ</button>';
+        $('#pg-save').onclick = function () {
+          api('/api/admin/settings', { body: { terms: $('#pg-terms').value, privacy: $('#pg-privacy').value } })
+            .then(function () { toast('اتحفظ'); });
+        };
+      });
+    } else if (adminTab === 'log') {
+      api('/api/admin/log').then(function (r) {
+        body.innerHTML = '<div class="card"><h4>سجل حركات الأدمن</h4>' + (r.log.length ? '<table class="tbl"><tr><th>الأدمن</th><th>الحركة</th><th>الهدف</th><th>الوقت</th></tr>' +
+          r.log.map(function (l) {
+            return '<tr><td>' + esc(l.admin_name || l.admin_id) + '</td><td>' + esc(l.action) + '</td><td>' + esc(l.target) + '</td><td style="font-size:11px;color:var(--muted)">' + new Date(l.created_at).toLocaleString('ar-EG') + '</td></tr>';
+          }).join('') + '</table>' : '<p style="color:var(--muted);font-size:13px">مفيش حركات لسه</p>') + '</div>';
       });
     } else if (adminTab === 'broadcast') {
       body.innerHTML = '<div class="card"><h4>إشعار جماعي لكل المستخدمين</h4>' +
@@ -885,6 +1189,15 @@
       openChat(row.getAttribute('data-chat'));
     };
     $('#side-search').oninput = function () { S.sideQuery = this.value; renderChats(); };
+    $('#folders').onclick = function (e) {
+      var b = e.target.closest('[data-folder]'); if (!b) return;
+      var v = b.getAttribute('data-folder');
+      if (v === 'all') { S.activeFolder = null; S.showArchived = false; }
+      else if (v === 'archived') { S.activeFolder = null; S.showArchived = true; }
+      else if (v === 'new') { foldersSheet(); return; }
+      else { S.activeFolder = Number(v); S.showArchived = false; }
+      renderChats();
+    };
     $('#btn-new').onclick = newChatSheet;
     $('#fab-new').onclick = newChatSheet;
     $('#empty-new').onclick = newChatSheet;
@@ -953,6 +1266,18 @@
     $('#rec-cancel').onclick = function () { stopRecording(true); };
 
     $('#messages').onclick = function (e) {
+      var react = e.target.closest('[data-react]');
+      if (react) {
+        var parts = react.getAttribute('data-react').split(':');
+        api('/api/messages/' + parts[0] + '/react', { body: { emoji: parts[1] } }).then(function (r) { replaceMessage(r.message); });
+        return;
+      }
+      var vote = e.target.closest('[data-vote]');
+      if (vote) {
+        var vp = vote.getAttribute('data-vote').split(':');
+        api('/api/polls/' + vp[0] + '/vote', { body: { opt: Number(vp[1]) } }).then(function (r) { replaceMessage(r.message); });
+        return;
+      }
       var menu = e.target.closest('[data-menu]');
       if (menu) return messageMenu(Number(menu.getAttribute('data-menu')));
       var img = e.target.closest('img[data-full]');
@@ -992,8 +1317,9 @@
   }
 
   function globalSearch() {
-    openModal('<h3>بحث</h3><input id="gs-q" type="search" placeholder="دور على رسالة أو شخص…" style="width:100%;border:1.5px solid var(--line);border-radius:13px;padding:11px 14px;font-size:14.5px;background:var(--bg-2);outline:none">' +
+    openModal('<h3>بحث</h3><div class="field--row" style="margin-bottom:8px"><button class="btn btn--ghost btn--sm" id="gs-adv" style="margin-inline-start:auto">بحث متقدم</button></div><input id="gs-q" type="search" placeholder="دور على رسالة أو شخص…" style="width:100%;border:1.5px solid var(--line);border-radius:13px;padding:11px 14px;font-size:14.5px;background:var(--bg-2);outline:none">' +
       '<div id="gs-res" style="margin-top:12px"></div>');
+    $('#gs-adv').onclick = function () { closeModal(); advancedSearch(); };
     var q = $('#gs-q');
     q.focus();
     q.oninput = function () {
@@ -1034,11 +1360,224 @@
     };
   }
 
+  /* ---------- استطلاع ---------- */
+  function pollSheet() {
+    openModal('<h3>استطلاع رأي</h3><label class="field"><span>السؤال</span><input id="po-q" type="text" placeholder="تختار إيه؟"></label>' +
+      '<div id="po-opts" style="margin-top:10px">' +
+        '<input class="po-opt" type="text" placeholder="اختيار ١" style="width:100%;border:1.5px solid var(--line);border-radius:12px;padding:9px 12px;margin-bottom:6px;background:var(--bg-2)">' +
+        '<input class="po-opt" type="text" placeholder="اختيار ٢" style="width:100%;border:1.5px solid var(--line);border-radius:12px;padding:9px 12px;margin-bottom:6px;background:var(--bg-2)">' +
+      '</div>' +
+      '<button class="btn btn--ghost btn--sm" id="po-add">+ اختيار</button>' +
+      '<div class="field--row" style="margin-top:12px"><button class="btn btn--brand" id="po-send">إرسال</button><button class="btn btn--ghost" id="po-cancel">إلغاء</button></div>');
+    $('#po-cancel').onclick = closeModal;
+    $('#po-add').onclick = function () {
+      var inp = document.createElement('input');
+      inp.className = 'po-opt'; inp.type = 'text';
+      inp.placeholder = 'اختيار';
+      inp.style.cssText = 'width:100%;border:1.5px solid var(--line);border-radius:12px;padding:9px 12px;margin-bottom:6px;background:var(--bg-2)';
+      $('#po-opts').appendChild(inp);
+    };
+    $('#po-send').onclick = function () {
+      var opts = $$('.po-opt').map(function (i) { return i.value.trim(); }).filter(Boolean);
+      api('/api/chats/' + S.chat.id + '/poll', { body: { question: $('#po-q').value, options: opts } })
+        .then(function (r) { closeModal(); appendMessage(r.message); toast('الاستطلاع اتبعت'); })
+        .catch(function (e) { toast(e.message); });
+    };
+  }
+
+  /* ---------- جدولة ---------- */
+  function scheduleSheet() {
+    var now = new Date(Date.now() + 3600000);
+    var val = new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+    openModal('<h3>جدولة رسالة</h3><textarea class="ta" id="sc-body" placeholder="نص الرسالة"></textarea>' +
+      '<label class="field" style="margin-top:10px"><span>وقت الإرسال</span><input id="sc-time" type="datetime-local" value="' + val + '"></label>' +
+      '<div class="field--row" style="margin-top:12px"><button class="btn btn--brand" id="sc-send">جدولة</button><button class="btn btn--ghost" id="sc-cancel">إلغاء</button></div>');
+    $('#sc-cancel').onclick = closeModal;
+    $('#sc-send').onclick = function () {
+      var t = new Date($('#sc-time').value).getTime();
+      api('/api/chats/' + S.chat.id + '/schedule', { body: { body: $('#sc-body').value, sendAt: t } })
+        .then(function () { closeModal(); toast('اتجدولت'); })
+        .catch(function (e) { toast(e.message); });
+    };
+  }
+
+  /* ---------- أعضاء الجروب ---------- */
+  function membersSheet() {
+    var me = (S.chat.members || []).find(function (m) { return m.id === S.me.id; });
+    var canManage = me && (me.member_role === 'owner' || me.member_role === 'admin' || S.me.role === 'admin');
+    openSheet('<h3>الأعضاء</h3>' + (S.chat.members || []).map(function (m) {
+      return '<div class="member-row">' + avatarHTML(m, 'avatar avatar--sm') +
+        '<div style="flex:1"><div style="font-size:14px;font-weight:600">' + esc(m.name) + (m.id === S.me.id ? ' (أنت)' : '') + '</div>' +
+        '<div style="font-size:11.5px;color:var(--muted)">@' + esc(m.username) + '</div></div>' +
+        (m.member_role === 'owner' ? '<span class="member-row__role">المالك</span>' : m.member_role === 'admin' ? '<span class="member-row__role">أدمن</span>' : '') +
+        (canManage && m.id !== S.me.id && m.member_role !== 'owner' ? '<button class="btn btn--ghost btn--sm" data-promote="' + m.id + '" data-cur="' + m.member_role + '">' + (m.member_role === 'admin' ? 'إزالة أدمن' : 'أدمن') + '</button>' +
+          '<button class="btn btn--danger btn--sm" data-kick="' + m.id + '">إزالة</button>' : '') +
+        '</div>';
+    }).join(''));
+    $$('#sheet-panel [data-promote]').forEach(function (b) {
+      b.onclick = function () {
+        var cur = b.getAttribute('data-cur');
+        api('/api/chats/' + S.chat.id + '/role', { body: { userId: Number(b.getAttribute('data-promote')), role: cur === 'admin' ? 'member' : 'admin' } })
+          .then(function (r) { S.chat = r.chat; updateChat(r.chat); closeSheet(); membersSheet(); });
+      };
+    });
+    $$('#sheet-panel [data-kick]').forEach(function (b) {
+      b.onclick = function () {
+        api('/api/chats/' + S.chat.id + '/kick', { body: { userId: Number(b.getAttribute('data-kick')) } })
+          .then(function () { closeSheet(); toast('اتشال من الجروب'); loadChats(); });
+      };
+    });
+  }
+
+  /* ---------- مجلدات ---------- */
+  function foldersSheet() {
+    openSheet('<h3>المجلدات</h3>' + ((S.folders || []).length ? S.folders.map(function (f) {
+      return '<div class="member-row"><div style="flex:1">' + esc(f.emoji || '📁') + ' ' + esc(f.name) + '<div style="font-size:11px;color:var(--muted)">' + f.chatIds.length + ' محادثة</div></div>' +
+        '<button class="btn btn--danger btn--sm" data-delf="' + f.id + '">حذف</button></div>';
+    }).join('') : '<p style="color:var(--muted);font-size:13px">مفيش مجلدات</p>') +
+      '<div class="sep"></div>' +
+      '<label class="field"><span>اسم مجلد جديد</span><input id="fd-name" type="text" placeholder="مثال: الشغل"></label>' +
+      '<div style="margin-top:8px;font-size:12.5px;color:var(--muted)">اختار المحادثات</div>' +
+      '<div id="fd-list" class="searchlist" style="max-height:200px;overflow:auto"></div>' +
+      '<button class="btn btn--brand btn--block" id="fd-add" style="margin-top:10px">إنشاء المجلد</button>');
+    var picked = [];
+    $('#fd-list').innerHTML = S.chats.map(function (c) {
+      return '<div class="pick" data-c="' + c.id + '">' + avatarHTML({ name: c.title, avatar: c.avatar }, 'avatar avatar--sm') +
+        '<div style="flex:1" class="pick__name">' + esc(c.title) + '</div><div class="checkbox"></div></div>';
+    }).join('');
+    $('#fd-list').onclick = function (e) {
+      var row = e.target.closest('.pick'); if (!row) return;
+      var id = Number(row.getAttribute('data-c'));
+      var i = picked.indexOf(id);
+      if (i > -1) picked.splice(i, 1); else picked.push(id);
+      row.classList.toggle('is-on');
+      $('.checkbox', row).textContent = row.classList.contains('is-on') ? '✓' : '';
+    };
+    $('#fd-add').onclick = function () {
+      api('/api/folders', { body: { name: $('#fd-name').value, chatIds: picked } }).then(function () {
+        closeSheet(); loadFolders(); toast('اتعمل');
+      }).catch(function (e) { toast(e.message); });
+    };
+    $$('#sheet-panel [data-delf]').forEach(function (b) {
+      b.onclick = function () {
+        api('/api/folders/' + b.getAttribute('data-delf') + '/delete', { body: {} }).then(function () {
+          closeSheet(); loadFolders();
+        });
+      };
+    });
+  }
+
+  /* ---------- محظورين ---------- */
+  function blockedSheet() {
+    api('/api/blocks').then(function (r) {
+      openSheet('<h3>قائمة المحظورين</h3>' + (r.blocked.length ? r.blocked.map(function (u) {
+        return '<div class="member-row">' + avatarHTML(u, 'avatar avatar--sm') +
+          '<div style="flex:1"><div class="pick__name">' + esc(u.name) + '</div><div class="pick__user">@' + esc(u.username) + '</div></div>' +
+          '<button class="btn btn--ghost btn--sm" data-unblock="' + u.id + '">إلغاء الحظر</button></div>';
+      }).join('') : '<p style="color:var(--muted);font-size:13px">مفيش حد محظور</p>'));
+      $$('#sheet-panel [data-unblock]').forEach(function (b) {
+        b.onclick = function () {
+          api('/api/users/' + b.getAttribute('data-unblock') + '/block', { body: { blocked: false } }).then(function () {
+            closeSheet(); blockedSheet();
+          });
+        };
+      });
+    });
+  }
+
+  function pagesSheet() {
+    api('/api/pages').then(function (r) {
+      openModal('<h3>الشروط والسياسة</h3>' +
+        '<h4 style="margin:10px 0 4px;font-size:14px">الشروط والأحكام</h4><div style="font-size:13px;color:var(--ink-2);white-space:pre-wrap">' + (esc(r.terms) || 'لسه مفيش شروط مكتوبة.') + '</div>' +
+        '<h4 style="margin:14px 0 4px;font-size:14px">سياسة الخصوصية</h4><div style="font-size:13px;color:var(--ink-2);white-space:pre-wrap">' + (esc(r.privacy) || 'لسه مفيش سياسة مكتوبة.') + '</div>' +
+        '<div class="field--row" style="margin-top:14px"><button class="btn btn--ghost" id="pg-close">إغلاق</button></div>');
+      $('#pg-close').onclick = closeModal;
+    });
+  }
+
+  /* ---------- بحث متقدم ---------- */
+  function advancedSearch() {
+    openModal('<h3>بحث متقدم</h3>' +
+      '<input id="as-q" type="search" placeholder="كلمة في الرسالة" style="width:100%;border:1.5px solid var(--line);border-radius:12px;padding:10px;background:var(--bg-2)">' +
+      '<div class="field--row" style="margin-top:8px;gap:8px">' +
+        '<input id="as-from" type="date" style="flex:1;border:1.5px solid var(--line);border-radius:12px;padding:9px;background:var(--bg-2)">' +
+        '<input id="as-to" type="date" style="flex:1;border:1.5px solid var(--line);border-radius:12px;padding:9px;background:var(--bg-2)"></div>' +
+      '<div class="field--row" style="margin-top:8px">' +
+        '<select id="as-type" style="flex:1;border:1.5px solid var(--line);border-radius:12px;padding:9px;background:var(--bg-2)">' +
+          '<option value="">كل الأنواع</option><option value="text">نص</option><option value="image">صور</option><option value="video">فيديو</option><option value="audio">صوت</option><option value="file">ملفات</option></select>' +
+        '<button class="btn btn--brand btn--sm" id="as-go">بحث</button></div>' +
+      '<div id="as-res" style="margin-top:12px;max-height:46vh;overflow:auto"></div>');
+    $('#as-go').onclick = function () {
+      var params = new URLSearchParams();
+      if ($('#as-q').value) params.set('q', $('#as-q').value);
+      if ($('#as-from').value) params.set('from', new Date($('#as-from').value).getTime());
+      if ($('#as-to').value) params.set('to', new Date($('#as-to').value).getTime() + 86400000);
+      if ($('#as-type').value) params.set('type', $('#as-type').value);
+      api('/api/search/advanced?' + params.toString()).then(function (r) {
+        $('#as-res').innerHTML = r.messages.length ? r.messages.map(function (m) {
+          return '<div class="pick" data-go-chat="' + m.chatId + '"><div style="flex:1"><div class="pick__name">' + esc((m.body || m.type).slice(0, 60)) + '</div>' +
+            '<div class="pick__user">' + esc(m.sender.name) + ' • ' + new Date(m.createdAt).toLocaleDateString('ar-EG') + '</div></div></div>';
+        }).join('') : '<div style="color:var(--muted);font-size:13px;text-align:center;padding:14px">مفيش نتايج</div>';
+      });
+    };
+    $('#as-res').onclick = function (e) {
+      var c = e.target.closest('[data-go-chat]');
+      if (c) { closeModal(); openChat(c.getAttribute('data-go-chat')); }
+    };
+  }
+
+  /* ---------- الثيم واللغة ---------- */
+  function setTheme(mode) {
+    document.documentElement.setAttribute('data-theme', mode === 'dark' ? 'dark' : 'light');
+    localStorage.setItem('theme', mode);
+  }
+
+  var I18N = {
+    'محادثات': 'Chats', 'رسايلك كلها في مكان واحد': 'All your messages in one place',
+    'تسجيل الدخول': 'Sign in', 'حساب جديد': 'New account', 'اسم المستخدم': 'Username',
+    'الباسورد': 'Password', 'دخول': 'Sign in', 'إنشاء الحساب': 'Create account',
+    'مفيش تحقق ولا كود. اسم وباسورد وخلاص.': 'No verification code. Just a name and password.',
+    'الاسم اللي هيظهر للناس': 'Display name', 'بحث': 'Search', 'محادثة جديدة': 'New chat',
+    'حسابي': 'My account', 'دور على محادثة أو حد…': 'Search chats or people…',
+    'ابدأ محادثة': 'Start a chat', 'اختار حد من القائمة أو اعمل جروب جديد': 'Pick someone or create a group',
+    'رسالة': 'Message', 'اليوم': 'Today', 'أمس': 'Yesterday', 'الكل': 'All', 'جروب': 'Group',
+    'متصل الآن': 'Online now', 'آخر ظهور قريب': 'Last seen recently', 'مشغول': 'Busy', 'بعيد': 'Away',
+    'بيكتب دلوقتي…': 'typing…', 'إرسال': 'Send', 'إرفاق': 'Attach', 'تسجيل صوتي': 'Voice note',
+    'صورة': 'Photo', 'فيديو': 'Video', 'صوت': 'Audio', 'ملف': 'File', 'رد': 'Reply',
+    'نسخ': 'Copy', 'حذف': 'Delete', 'إبلاغ': 'Report', 'تعديل الرسالة': 'Edit message',
+    'تثبيت في المحادثة': 'Pin in chat', 'إلغاء التثبيت': 'Unpin', 'الرسائل المثبتة': 'Pinned messages',
+    'بحث في المحادثة': 'Search in chat', 'الإشعارات': 'Notifications', 'الإشارات': 'Mentions',
+    'مكتوم': 'Muted', 'أرشفة المحادثة': 'Archive chat', 'إلغاء الأرشفة': 'Unarchive',
+    'استطلاع رأي': 'Poll', 'جدولة رسالة': 'Schedule message', 'لينك دعوة': 'Invite link',
+    'الأعضاء والصلاحيات': 'Members & roles', 'إضافة أعضاء': 'Add members', 'حظر المستخدم': 'Block user',
+    'إلغاء الحظر': 'Unblock', 'الإبلاغ عن مشكلة': 'Report a problem', 'مغادرة الجروب': 'Leave group',
+    'تسجيل الخروج': 'Sign out', 'تغيير الباسورد': 'Change password', 'قائمة المحظورين': 'Blocked list',
+    'المجلدات': 'Folders', 'الوضع الليلي': 'Dark mode', 'الحالة': 'Status', 'حفظ': 'Save',
+    'إلغاء': 'Cancel', 'الشروط والسياسة': 'Terms & privacy', 'لوحة الإدارة': 'Admin panel',
+    'إحصائيات': 'Stats', 'إعدادات التطبيق': 'App settings', 'المستخدمين': 'Users',
+    'البلاغات': 'Reports', 'إشعار جماعي': 'Broadcast', 'تشغيل الإشعارات': 'Enable notifications',
+    'محادثة جديدة': 'New chat', 'المؤرشف': 'Archived', '+ مجلد': '+ Folder', 'الكل': 'All'
+  };
+  function applyLang() {
+    if (S.lang !== 'en') return;
+    var walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, null);
+    var n;
+    while ((n = walker.nextNode())) {
+      var t = n.nodeValue.trim();
+      if (t && I18N[t]) n.nodeValue = n.nodeValue.replace(t, I18N[t]);
+    }
+    $$('[placeholder]').forEach(function (el) {
+      var ph = el.getAttribute('placeholder');
+      if (I18N[ph]) el.setAttribute('placeholder', I18N[ph]);
+    });
+  }
+
   /* ---------- تشغيل ---------- */
   function init() {
     var cached = null;
     try { cached = JSON.parse(localStorage.getItem('cfg') || 'null'); } catch (e) { }
     if (cached) applyConfig(cached);
+    setTheme(S.theme);
     wire();
     setCharacter('thinking');
     api('/api/config').then(function (c) {

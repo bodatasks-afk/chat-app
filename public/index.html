@@ -32,7 +32,7 @@
     <form id="auth-form" class="auth__form" autocomplete="on">
       <label class="field">
         <span>اسم المستخدم</span>
-        <input id="f-username" name="username" type="text" inputmode="latin" autocomplete="username" placeholder="مثال: boda" required>
+        <input id="f-username" name="username" type="text" inputmode="latin" autocomplete="username" placeholder="مثال: example_user" required>
       </label>
       <label class="field field--reg">
         <span>الاسم اللي هيظهر للناس</span>
@@ -69,6 +69,7 @@
     <div class="side__search">
       <input id="side-search" type="search" placeholder="دور على محادثة أو حد…">
     </div>
+    <div id="folders" class="folders"></div>
     <div id="chat-list" class="chat-list"></div>
     <button class="fab" id="fab-new" aria-label="محادثة جديدة"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></button>
   </aside>
@@ -98,6 +99,7 @@
           <button class="icon-btn" id="btn-conv-menu" title="خيارات"><svg class="ico" viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="5" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="12" cy="19" r="1.8"/></svg></button>
         </div>
       </header>
+      <div id="pinbar" class="pinbar hidden"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" style="color:var(--brand);flex:none"><path d="M12 17v5"/><path d="M9 3h6l-1 6 3 3v2H7v-2l3-3-1-6z"/></svg><span id="pin-text"></span></div>
       <div id="conv-search-bar" class="conv__searchbar hidden">
         <input id="conv-search-input" type="search" placeholder="دور في الرسايل…">
         <button class="icon-btn" id="conv-search-close"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button>

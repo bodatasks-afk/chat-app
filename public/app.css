@@ -256,3 +256,67 @@ textarea.ta:focus,input:focus{border-color:var(--brand)}
 .composer__mic .ico{width:17px;height:17px}
 .conv__back .ico{width:20px;height:20px}
 .side__actions .icon-btn .ico{width:16px;height:16px}
+
+/* ================= دفعة المميزات ١ ================= */
+
+/* الوضع الليلي */
+html[data-theme="dark"]{
+  --bg:#151110; --bg-2:#1C1715; --card:#221C1A; --ink:#F6EDE7; --ink-2:#CBB9AE;
+  --muted:#9B887C; --line:#312823; --shadow:0 8px 28px rgba(0,0,0,.35);
+}
+html[data-theme="dark"] .bubble{background:#2A2220;color:#F6EDE7}
+html[data-theme="dark"] .chat-row:hover,html[data-theme="dark"] .chat-row.is-on{background:#241D1B}
+html[data-theme="dark"] .side__search input,html[data-theme="dark"] .composer textarea{background:#241D1B;color:var(--ink);border-color:var(--line)}
+html[data-theme="dark"] .conv__head{background:rgba(28,23,21,.92)}
+html[data-theme="dark"] .composer{background:rgba(21,17,16,.95)}
+html[data-theme="dark"] .sheet__panel,html[data-theme="dark"] .modal__card,html[data-theme="dark"] .admin__head,html[data-theme="dark"] .card,html[data-theme="dark"] .conv__searchbar,html[data-theme="dark"] .replybar{background:#221C1A;color:var(--ink)}
+html[data-theme="dark"] .auth__card{background:#221C1A}
+html[data-theme="dark"] .field input,html[data-theme="dark"] textarea.ta,html[data-theme="dark"] #us-q,html[data-theme="dark"] #nc-search{background:#1C1715;color:var(--ink);border-color:var(--line)}
+html[data-theme="dark"] .icon-btn{background:#241D1B;color:var(--ink-2)}
+html[data-theme="dark"] .daysep{background:#2A2220;color:var(--muted)}
+html[data-theme="dark"] .stat{background:#1C1715}
+html[data-theme="dark"] .pill{background:#2A2220;color:var(--ink-2)}
+html[data-theme="dark"] .admin{background:var(--bg)}
+html[data-theme="dark"] .admin__tab{background:#221C1A;border-color:var(--line);color:var(--muted)}
+
+/* تفاعلات */
+.reacts{display:flex;gap:4px;flex-wrap:wrap;margin-top:5px}
+.react{display:inline-flex;align-items:center;gap:3px;background:rgba(0,0,0,.06);border-radius:10px;padding:1px 7px;font-size:12px;cursor:pointer;line-height:1.6}
+.msg--out .react{background:rgba(255,255,255,.22);color:#fff}
+.react.is-me{outline:1.5px solid rgba(0,0,0,.18)}
+.msg--out .react.is-me{outline-color:rgba(255,255,255,.6)}
+.reactbar{display:flex;gap:4px;padding:8px;background:#fff;border-radius:16px;box-shadow:0 8px 24px rgba(120,80,50,.18);margin:6px 0}
+html[data-theme="dark"] .reactbar{background:#2A2220}
+.reactbar button{font-size:20px;padding:4px 7px;border-radius:10px}
+.reactbar button:hover{background:var(--bg-2)}
+.edited{font-size:10px;opacity:.7}
+.pinbar{display:flex;align-items:center;gap:8px;padding:7px 14px;background:#fff;border-bottom:1px solid var(--line);font-size:12.5px;color:var(--ink-2)}
+html[data-theme="dark"] .pinbar{background:#221C1A}
+.pinbar b{color:var(--brand)}
+.pinbar span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+/* استطلاع */
+.poll{min-width:220px}
+.poll__q{font-weight:700;margin-bottom:8px}
+.poll__opt{display:block;width:100%;text-align:start;background:rgba(0,0,0,.05);border-radius:11px;padding:7px 10px;margin-bottom:6px;position:relative;overflow:hidden;font-size:13.5px}
+.msg--out .poll__opt{background:rgba(255,255,255,.18);color:#fff}
+.poll__fill{position:absolute;inset-inline-start:0;top:0;bottom:0;background:rgba(0,0,0,.10);z-index:0}
+.msg--out .poll__fill{background:rgba(255,255,255,.22)}
+.poll__txt{position:relative;z-index:1;display:flex;justify-content:space-between;gap:8px}
+.poll__total{font-size:11px;opacity:.8;margin-top:4px}
+
+/* مجلدات */
+.folders{display:flex;gap:6px;padding:0 14px 8px;overflow-x:auto}
+.folder-chip{padding:6px 12px;border-radius:12px;background:#fff;font-size:12.5px;white-space:nowrap;color:var(--ink-2);border:1px solid var(--line)}
+.folder-chip.is-on{background:var(--brand);color:#fff;border-color:var(--brand)}
+html[data-theme="dark"] .folder-chip{background:#221C1A}
+
+/* إعدادات/قوائم */
+.seg{display:flex;gap:6px;background:var(--bg-2);padding:4px;border-radius:12px;margin:8px 0}
+.seg button{flex:1;padding:7px;border-radius:9px;font-size:12.5px;font-weight:600;color:var(--muted)}
+.seg button.is-on{background:#fff;color:var(--ink);box-shadow:0 2px 8px rgba(120,80,50,.08)}
+html[data-theme="dark"] .seg{background:#1C1715}
+html[data-theme="dark"] .seg button.is-on{background:#2A2220;color:var(--ink)}
+.member-row{display:flex;align-items:center;gap:10px;padding:8px 4px;border-bottom:1px solid var(--line)}
+.member-row:last-child{border-bottom:0}
+.member-row__role{font-size:11px;padding:2px 8px;border-radius:8px;background:var(--brand-soft);color:var(--brand-dark)}
