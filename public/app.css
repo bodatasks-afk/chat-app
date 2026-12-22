@@ -320,3 +320,38 @@ html[data-theme="dark"] .seg button.is-on{background:#2A2220;color:var(--ink)}
 .member-row{display:flex;align-items:center;gap:10px;padding:8px 4px;border-bottom:1px solid var(--line)}
 .member-row:last-child{border-bottom:0}
 .member-row__role{font-size:11px;padding:2px 8px;border-radius:8px;background:var(--brand-soft);color:var(--brand-dark)}
+
+/* ستوري */
+.stories{display:flex;gap:10px;padding:2px 14px 10px;overflow-x:auto}
+.story{display:flex;flex-direction:column;align-items:center;gap:4px;width:60px;flex:none;cursor:pointer}
+.story__ring{width:54px;height:54px;border-radius:50%;padding:2.5px;background:linear-gradient(135deg,var(--brand),#ffd08a)}
+.story__ring.is-seen{background:#E4D6CB}
+.story__ring>div{width:100%;height:100%;border-radius:50%;background:var(--bg-2) center/cover;border:2px solid var(--bg)}
+.story__name{font-size:10.5px;color:var(--ink-2);max-width:58px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.story__add{width:54px;height:54px;border-radius:50%;background:var(--brand-soft);display:grid;place-items:center;font-size:22px;color:var(--brand)}
+.storyview{position:fixed;inset:0;background:#000;z-index:95;display:flex;flex-direction:column}
+.storyview__bar{height:3px;background:rgba(255,255,255,.25);margin:10px 12px 6px;border-radius:2px;overflow:hidden}
+.storyview__bar i{display:block;height:100%;background:#fff;width:0;animation:storyprog 6s linear forwards}
+@keyframes storyprog{to{width:100%}}
+.storyview__head{display:flex;align-items:center;gap:8px;padding:0 14px 8px;color:#fff;font-size:13px}
+.storyview__body{flex:1;display:grid;place-items:center;overflow:hidden}
+.storyview__body img,.storyview__body video{max-width:100%;max-height:100%}
+.storyview__cap{color:#fff;text-align:center;padding:10px 18px 24px;font-size:14px}
+
+/* مكالمات */
+.call{position:fixed;inset:0;background:#12100F;z-index:97;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;color:#fff}
+.call video#call-remote{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;background:#000}
+.call video#call-local{position:absolute;bottom:100px;inset-inline-end:14px;width:110px;height:150px;border-radius:16px;object-fit:cover;background:#222;border:2px solid rgba(255,255,255,.25)}
+.call__info{position:relative;text-align:center;z-index:2;text-shadow:0 2px 12px rgba(0,0,0,.6)}
+#call-name{font-size:20px;font-weight:700}
+#call-state{font-size:13px;opacity:.85;margin-top:4px}
+.call__actions{position:absolute;bottom:34px;display:flex;gap:14px;z-index:3}
+.call__btn{background:#2ECC71;color:#fff;padding:12px 26px;border-radius:30px;font-weight:700}
+.call__btn--end{background:#E24B4B}
+
+/* قفل */
+.lock{position:fixed;inset:0;background:var(--bg);z-index:98;display:grid;place-items:center;padding:20px}
+.lock__box{width:100%;max-width:320px;background:var(--card);border-radius:22px;padding:26px 22px;box-shadow:var(--shadow);text-align:center}
+.lock__title{font-weight:700;font-size:18px;margin-bottom:4px}
+.lock__sub{font-size:13px;color:var(--muted);margin-bottom:16px}
+.lock__box input{width:100%;text-align:center;font-size:22px;letter-spacing:8px;border:1.5px solid var(--line);border-radius:14px;padding:12px;background:var(--bg-2);margin-bottom:10px;outline:none}

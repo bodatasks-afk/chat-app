@@ -245,6 +245,15 @@ function migrate() {
   add("CREATE TABLE IF NOT EXISTS scheduled(id INTEGER PRIMARY KEY AUTOINCREMENT, chat_id INTEGER, sender_id INTEGER, body TEXT, send_at INTEGER, sent INTEGER DEFAULT 0)");
   add("CREATE TABLE IF NOT EXISTS folders(id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER, name TEXT, emoji TEXT, chat_ids TEXT, created_at INTEGER)");
   add("CREATE TABLE IF NOT EXISTS admin_log(id INTEGER PRIMARY KEY AUTOINCREMENT, admin_id INTEGER, action TEXT, target TEXT, detail TEXT, created_at INTEGER)");
+  add("ALTER TABLE users ADD COLUMN pin_hash TEXT DEFAULT ''");
+  add("ALTER TABLE users ADD COLUMN lock_enabled INTEGER DEFAULT 0");
+  add("ALTER TABLE messages ADD COLUMN expire_at INTEGER");
+  add("ALTER TABLE chats ADD COLUMN disappear INTEGER DEFAULT 0");
+  add("ALTER TABLE chats ADD COLUMN is_public INTEGER DEFAULT 0");
+  add("ALTER TABLE chats ADD COLUMN handle TEXT");
+  add("ALTER TABLE chats ADD COLUMN about TEXT DEFAULT ''");
+  add("CREATE TABLE IF NOT EXISTS stories(id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER, media_url TEXT, media_type TEXT, caption TEXT, created_at INTEGER, expires_at INTEGER)");
+  add("CREATE TABLE IF NOT EXISTS story_views(story_id INTEGER, user_id INTEGER, created_at INTEGER, PRIMARY KEY(story_id,user_id))");
   add("CREATE TABLE IF NOT EXISTS devices(id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER, ip TEXT, ua TEXT, last_seen INTEGER)");
 }
 
@@ -492,6 +501,9 @@ function chatForUser(chatId, userId) {
     archived: !!mine.archived,
     inviteCode: chat.invite_code || null,
     slowMode: chat.slow_mode || 0,
+    disappear: chat.disappear || 0,
+    handle: chat.handle || null,
+    about: chat.about || '',
     unread,
     lastMessage: last ? messageOut(last) : null,
     updatedAt: chat.updated_at,
@@ -550,6 +562,7 @@ function messageOut(row) {
     id: row.id,
     chatId: row.chat_id,
     editedAt: row.edited_at || null,
+    expireAt: row.expire_at || null,
     pinned: !!row.pinned,
     reactions,
     poll,
@@ -649,6 +662,10 @@ app.post('/api/chats/:id/messages', requireAuth, (req, res) => {
     if (hit) return res.status(400).json({ error: 'الرسالة فيها كلمة ممنوعة' });
   }
   const chat = db.prepare('SELECT * FROM chats WHERE id = ?').get(chatId);
+  if (chat.type === 'channel') {
+    const mm = db.prepare('SELECT role FROM chat_members WHERE chat_id = ? AND user_id = ?').get(chatId, req.user.id);
+    if (!mm || (mm.role !== 'owner' && mm.role !== 'admin') && req.user.role !== 'admin') return res.status(403).json({ error: 'البوست في القناة للأدمن بس' });
+  }
   if (chat.type === 'direct') {
     const other = memberIds(chatId).find((id) => id !== req.user.id);
     if (other && blockedEither(req.user.id, other)) return res.status(403).json({ error: 'مش ممكن تبعت رسالة في المحادثة دي' });
@@ -661,10 +678,11 @@ app.post('/api/chats/:id/messages', requireAuth, (req, res) => {
   if (fileUrl && !/^\/uploads\/[a-z0-9.-]+$/i.test(fileUrl)) return res.status(400).json({ error: 'ملف غير صالح' });
   const replyTo = Number(req.body.replyTo) || null;
   const t = nowMs();
-  const r = db.prepare(`INSERT INTO messages(chat_id,sender_id,type,body,file_url,file_name,file_size,mime,reply_to,created_at)
-    VALUES(?,?,?,?,?,?,?,?,?,?)`)
+  const expireAt = chat.disappear > 0 ? t + chat.disappear * 1000 : null;
+  const r = db.prepare(`INSERT INTO messages(chat_id,sender_id,type,body,file_url,file_name,file_size,mime,reply_to,created_at,expire_at)
+    VALUES(?,?,?,?,?,?,?,?,?,?,?)`)
     .run(chatId, req.user.id, type, body, fileUrl, clampStr(req.body.fileName, 200) || null,
-      Number(req.body.fileSize) || null, clampStr(req.body.mime, 100) || null, replyTo, t);
+      Number(req.body.fileSize) || null, clampStr(req.body.mime, 100) || null, replyTo, t, expireAt);
   db.prepare('UPDATE chats SET updated_at = ? WHERE id = ?').run(t, chatId);
   db.prepare('UPDATE chat_members SET last_read_at = ? WHERE chat_id = ? AND user_id = ?').run(t, chatId, req.user.id);
   const msg = messageOut(db.prepare('SELECT * FROM messages WHERE id = ?').get(Number(r.lastInsertRowid)));
@@ -975,6 +993,18 @@ wss.on('connection', (ws, req) => {
     if (m.type === 'typing' && m.chatId) {
       const ids = memberIds(Number(m.chatId)).filter((id) => id !== u.id);
       emitTo(ids, { type: 'typing', chatId: Number(m.chatId), userId: u.id, name: u.name, typing: !!m.typing });
+    } else if (m.type === 'call' && m.to) {
+      const target = Number(m.to);
+      const onlineSet = online.get(target);
+      const payload = {
+        type: 'call', from: u.id, fromName: u.name, chatId: Number(m.chatId) || null,
+        action: String(m.action || ''), sdp: m.sdp || null, ice: m.ice || null, callType: m.callType || 'audio'
+      };
+      if (!onlineSet && m.action === 'offer') {
+        try { ws.send(JSON.stringify({ type: 'call', action: 'offline', to: target })); } catch (e) {}
+      } else {
+        emitTo([target], payload);
+      }
     } else if (m.type === 'ping') {
       try { ws.send(JSON.stringify({ type: 'pong' })); } catch (e) {}
     }
@@ -1286,6 +1316,162 @@ app.post('/api/admin/reports/:id/decision', requireAuth, requireAdmin, (req, res
   db.prepare('UPDATE reports SET status = ? WHERE id = ?').run('resolved', id);
   logAdmin(req.user.id, 'report:' + action, rep.message_id || rep.target_user_id, rep.reason);
   res.json({ ok: true });
+});
+
+
+/* ================= دفعة المميزات ٢ ================= */
+
+/* ---- الستوري ٢٤ ساعة ---- */
+app.post('/api/stories', requireAuth, (req, res) => {
+  const url = clampStr(req.body.mediaUrl, 400);
+  if (!/^\/uploads\/[a-z0-9.-]+$/i.test(url)) return res.status(400).json({ error: 'ارفع صورة أو فيديو الأول' });
+  const type = req.body.mediaType === 'video' ? 'video' : 'image';
+  const t = nowMs();
+  const r = db.prepare('INSERT INTO stories(user_id,media_url,media_type,caption,created_at,expires_at) VALUES(?,?,?,?,?,?)')
+    .run(req.user.id, url, type, clampStr(req.body.caption, 200), t, t + 24 * 3600 * 1000);
+  res.json({ id: Number(r.lastInsertRowid) });
+});
+
+app.get('/api/stories', requireAuth, (req, res) => {
+  const rows = db.prepare('SELECT s.*, u.name, u.avatar FROM stories s JOIN users u ON u.id = s.user_id WHERE s.expires_at > ? ORDER BY s.created_at DESC').all(nowMs());
+  const blocked = db.prepare('SELECT blocked_id FROM blocks WHERE blocker_id = ?').all(req.user.id).map((r) => r.blocked_id);
+  const byUser = {};
+  for (const r of rows) {
+    if (blocked.includes(r.user_id)) continue;
+    byUser[r.user_id] = byUser[r.user_id] || { user: { id: r.user_id, name: r.name, avatar: r.avatar }, items: [] };
+    const seen = !!db.prepare('SELECT 1 FROM story_views WHERE story_id = ? AND user_id = ?').get(r.id, req.user.id);
+    byUser[r.user_id].items.push({ id: r.id, url: r.media_url, type: r.media_type, caption: r.caption, createdAt: r.created_at, seen });
+  }
+  res.json({ stories: Object.values(byUser) });
+});
+
+app.post('/api/stories/:id/view', requireAuth, (req, res) => {
+  db.prepare('INSERT OR IGNORE INTO story_views(story_id,user_id,created_at) VALUES(?,?,?)').run(Number(req.params.id), req.user.id, nowMs());
+  res.json({ ok: true });
+});
+
+app.get('/api/stories/:id/views', requireAuth, (req, res) => {
+  const st = db.prepare('SELECT * FROM stories WHERE id = ?').get(Number(req.params.id));
+  if (!st || st.user_id !== req.user.id) return res.status(403).json({ error: 'مش مسموح' });
+  const rows = db.prepare('SELECT u.name FROM story_views v JOIN users u ON u.id = v.user_id WHERE v.story_id = ?').all(st.id);
+  res.json({ viewers: rows.map((r) => r.name) });
+});
+
+app.post('/api/stories/:id/delete', requireAuth, (req, res) => {
+  const st = db.prepare('SELECT * FROM stories WHERE id = ?').get(Number(req.params.id));
+  if (!st || (st.user_id !== req.user.id && req.user.role !== 'admin')) return res.status(403).json({ error: 'مش مسموح' });
+  db.prepare('DELETE FROM stories WHERE id = ?').run(st.id);
+  res.json({ ok: true });
+});
+
+/* ---- رسائل تختفي ---- */
+app.post('/api/chats/:id/disappear', requireAuth, (req, res) => {
+  const chatId = Number(req.params.id);
+  if (!isMember(chatId, req.user.id)) return res.status(403).json({ error: 'مش عضو' });
+  const secs = Math.max(0, Math.min(7 * 24 * 3600, Number(req.body.seconds) || 0));
+  db.prepare('UPDATE chats SET disappear = ? WHERE id = ?').run(secs, chatId);
+  res.json({ chat: chatForUser(chatId, req.user.id) });
+});
+
+function cleanupExpired() {
+  try {
+    const rows = db.prepare('SELECT * FROM messages WHERE expire_at IS NOT NULL AND expire_at < ? AND deleted = 0').all(nowMs());
+    for (const m of rows) {
+      db.prepare('UPDATE messages SET deleted = 1, body = ?, file_url = NULL WHERE id = ?').run('', m.id);
+      for (const uid of memberIds(m.chat_id)) emitTo([uid], { type: 'message-update', chatId: m.chat_id, message: messageOut(db.prepare('SELECT * FROM messages WHERE id = ?').get(m.id)) });
+    }
+  } catch (e) {}
+}
+setInterval(cleanupExpired, 30000);
+
+/* ---- قفل الشات ببين ---- */
+app.post('/api/me/lock', requireAuth, (req, res) => {
+  const enabled = !!req.body.enabled;
+  const pin = String(req.body.pin || '');
+  if (enabled && !/^\d{4,8}$/.test(pin)) return res.status(400).json({ error: 'الرقم السري ٤ لـ ٨ أرقام' });
+  db.prepare('UPDATE users SET pin_hash = ?, lock_enabled = ? WHERE id = ?')
+    .run(enabled ? sha('pin:' + pin) : '', enabled ? 1 : 0, req.user.id);
+  res.json({ lockEnabled: enabled });
+});
+
+app.post('/api/me/unlock', requireAuth, (req, res) => {
+  const u = getUser(req.user.id);
+  if (!u.lock_enabled) return res.json({ ok: true });
+  if (sha('pin:' + String(req.body.pin || '')) !== u.pin_hash) return res.status(400).json({ error: 'الرقم غلط' });
+  res.json({ ok: true });
+});
+
+app.get('/api/me/lock', requireAuth, (req, res) => {
+  const u = getUser(req.user.id);
+  res.json({ lockEnabled: !!u.lock_enabled });
+});
+
+/* ---- تصدير محادثة ---- */
+app.get('/api/chats/:id/export', requireAuth, (req, res) => {
+  const chatId = Number(req.params.id);
+  if (!isMember(chatId, req.user.id)) return res.status(403).json({ error: 'مش عضو' });
+  const chat = chatForUser(chatId, req.user.id);
+  const rows = db.prepare('SELECT * FROM messages WHERE chat_id = ? ORDER BY id').all(chatId);
+  const fmt = req.query.format === 'json' ? 'json' : 'txt';
+  if (fmt === 'json') {
+    res.setHeader('Content-Disposition', 'attachment; filename="chat-' + chatId + '.json"');
+    return res.json({ chat: { id: chat.id, title: chat.title, type: chat.type }, messages: rows.map(messageOut) });
+  }
+  let out = 'محادثة: ' + chat.title + '\n' + '='.repeat(30) + '\n\n';
+  for (const r of rows) {
+    const m = messageOut(r);
+    const d = new Date(m.createdAt).toLocaleString('ar-EG');
+    const who = m.sender.name;
+    let line = '[' + d + '] ' + who + ': ';
+    if (m.deleted) line += '(رسالة محذوفة)';
+    else if (m.type === 'text') line += m.body;
+    else if (m.type === 'poll' && m.poll) line += 'استطلاع: ' + m.poll.question;
+    else line += '[' + m.type + '] ' + (m.file ? m.file.name : '') + (m.body ? ' — ' + m.body : '');
+    out += line + '\n';
+  }
+  res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+  res.setHeader('Content-Disposition', 'attachment; filename="chat-' + chatId + '.txt"');
+  res.send(out);
+});
+
+/* ---- قنوات عامة ---- */
+app.get('/api/channels', requireAuth, (req, res) => {
+  const rows = db.prepare("SELECT * FROM chats WHERE type = 'channel' AND is_public = 1 ORDER BY updated_at DESC LIMIT 60").all();
+  res.json({
+    channels: rows.map((c) => ({
+      id: c.id,
+      title: c.title,
+      handle: c.handle,
+      about: c.about,
+      members: db.prepare('SELECT COUNT(*) c FROM chat_members WHERE chat_id = ?').get(c.id).c,
+      joined: isMember(c.id, req.user.id)
+    }))
+  });
+});
+
+app.post('/api/channels', requireAuth, (req, res) => {
+  const title = clampStr(req.body.title, 60).trim();
+  let handle = clampStr(req.body.handle, 30).trim().toLowerCase().replace(/[^a-z0-9_]/g, '');
+  if (!title) return res.status(400).json({ error: 'اسم القناة مطلوب' });
+  if (!handle) handle = 'ch' + crypto.randomBytes(3).toString('hex');
+  if (db.prepare('SELECT 1 FROM chats WHERE handle = ?').get(handle)) return res.status(409).json({ error: 'الاسم ده محجوز' });
+  const t = nowMs();
+  const r = db.prepare("INSERT INTO chats(type,title,created_by,created_at,updated_at,is_public,handle,about) VALUES('channel',?,?,?,?,1,?,?)")
+    .run(title, req.user.id, t, t, handle, clampStr(req.body.about, 200));
+  const id = Number(r.lastInsertRowid);
+  db.prepare("INSERT INTO chat_members(chat_id,user_id,role,joined_at,last_read_at) VALUES(?,?,'owner',?,?)").run(id, req.user.id, t, t);
+  res.json({ chat: chatForUser(id, req.user.id) });
+});
+
+app.post('/api/channels/:id/join', requireAuth, (req, res) => {
+  const id = Number(req.params.id);
+  const chat = db.prepare('SELECT * FROM chats WHERE id = ?').get(id);
+  if (!chat || chat.type !== 'channel') return res.status(404).json({ error: 'القناة مش موجودة' });
+  if (!isMember(id, req.user.id)) {
+    db.prepare('INSERT INTO chat_members(chat_id,user_id,role,joined_at,last_read_at) VALUES(?,?,\'member\',?,?)').run(id, req.user.id, nowMs(), nowMs());
+    for (const uid of memberIds(id)) emitTo([uid], { type: 'chat-new', chat: chatForUser(id, uid) });
+  }
+  res.json({ chat: chatForUser(id, req.user.id) });
 });
 
 /* ---------------- وضع الصيانة ---------------- */

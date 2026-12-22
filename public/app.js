@@ -23,6 +23,7 @@
     activeFolder: null,
     showArchived: false,
     pins: [],
+    stories: [],
     lang: localStorage.getItem('lang') || 'ar',
     theme: localStorage.getItem('theme') || 'light'
   };
@@ -206,7 +207,7 @@
         $('#auth').classList.add('hidden');
         $('#app').classList.remove('hidden');
         $('#me-avatar-mini').outerHTML = avatarHTML(S.me, 'avatar avatar--xs').replace('class="avatar avatar--xs"', 'class="avatar avatar--xs" id="me-avatar-mini"');
-        return loadChats().then(loadFolders);
+        return loadChats().then(loadFolders).then(loadStories).then(checkLock);
       })
       .then(function () {
         connectWS();
@@ -280,7 +281,7 @@
     (S.folders || []).forEach(function (f) {
       html += '<button class="folder-chip' + (S.activeFolder === f.id ? ' is-on' : '') + '" data-folder="' + f.id + '">' + esc(f.emoji || '📁') + ' ' + esc(f.name) + '</button>';
     });
-    html += '<button class="folder-chip' + (S.showArchived ? ' is-on' : '') + '" data-folder="archived">🗄 المؤرشف</button>';
+    html += '<button class="folder-chip' + (S.showArchived ? ' is-on' : '') + '" data-folder="archived">المؤرشف</button>';
     html += '<button class="folder-chip" data-folder="new">+ مجلد</button>';
     el.innerHTML = html;
   }
@@ -318,6 +319,13 @@
   function paintHeader() {
     if (!S.chat) return;
     $('#conv-name').textContent = S.chat.title;
+    if (S.chat.type === 'channel') {
+      var me = (S.chat.members || []).find(function (m) { return m.id === S.me.id; });
+      var canPost = me && (me.member_role === 'owner' || me.member_role === 'admin' || S.me.role === 'admin');
+      $('#composer').style.display = canPost ? 'flex' : 'none';
+    } else {
+      $('#composer').style.display = 'flex';
+    }
     setCharacter('thinking');
     updateStatusLine();
   }
@@ -505,6 +513,12 @@
         clearTimeout(S.typingTimer);
         if (m.typing) S.typingTimer = setTimeout(function () { updateStatusLine(); setCharacter('thinking'); }, 3500);
       }
+    } else if (m.type === 'call') {
+      onCallSignal(m);
+    } else if (m.type === 'chat-removed') {
+      S.chats = S.chats.filter(function (c) { return c.id !== m.chatId; });
+      if (S.chat && S.chat.id === m.chatId) { S.chat = null; $('#conv').classList.add('hidden'); $('#empty').classList.remove('hidden'); $('#app').classList.remove('has-conv'); }
+      renderChats();
     } else if (m.type === 'config') {
       applyConfig(m.config);
     } else if (m.type === 'notification') {
@@ -550,6 +564,8 @@
       '<div class="switch"><span>English</span><div class="sw' + (S.lang === 'en' ? ' is-on' : '') + '" id="pf-lang"></div></div>' +
       '<div class="sep"></div>' +
       '<button class="row" id="pf-notif">تشغيل الإشعارات</button>' +
+      '<button class="row" id="pf-lock">قفل التطبيق برقم سري</button>' +
+      '<button class="row" id="pf-channels">القنوات العامة</button>' +
       '<button class="row" id="pf-folders">المجلدات</button>' +
       '<button class="row" id="pf-blocked">قائمة المحظورين</button>' +
       '<button class="row" id="pf-pass">تغيير الباسورد</button>' +
@@ -596,6 +612,23 @@
     };
     $('#pf-notif').onclick = enableNotifications;
     $('#pf-folders').onclick = function () { closeSheet(); foldersSheet(); };
+    $('#pf-channels').onclick = function () { closeSheet(); channelsSheet(); };
+    $('#pf-lock').onclick = function () {
+      api('/api/me/lock').then(function (r) {
+        openModal('<h3>قفل التطبيق</h3><p style="font-size:13px;color:var(--muted)">' + (r.lockEnabled ? 'القفل شغال. تكتب الرقم السري الجديد ولا تقفله.' : 'شغّل القفل واكتب رقم سري ٤ لـ ٨ أرقام.') + '</p>' +
+          '<input id="lk-pin" type="password" inputmode="numeric" maxlength="8" placeholder="••••" style="width:100%;border:1.5px solid var(--line);border-radius:12px;padding:10px;text-align:center;font-size:18px;background:var(--bg-2)">' +
+          '<div class="field--row" style="margin-top:12px"><button class="btn btn--brand" id="lk-on">شغّل القفل</button>' +
+          (r.lockEnabled ? '<button class="btn btn--ghost" id="lk-off">إلغاء القفل</button>' : '') + '</div>');
+        $('#lk-on').onclick = function () {
+          api('/api/me/lock', { body: { enabled: true, pin: $('#lk-pin').value } })
+            .then(function () { closeModal(); toast('القفل اتشغل'); })
+            .catch(function (e) { toast(e.message); });
+        };
+        if ($('#lk-off')) $('#lk-off').onclick = function () {
+          api('/api/me/lock', { body: { enabled: false } }).then(function () { closeModal(); toast('القفل اتلغى'); });
+        };
+      });
+    };
     $('#pf-blocked').onclick = function () { closeSheet(); blockedSheet(); };
     $('#pf-pages').onclick = function () { closeSheet(); pagesSheet(); };
     $('#pf-pass').onclick = function () {
@@ -836,6 +869,9 @@
           '<button data-n="none" class="' + (S.chat.notify === 'none' ? 'is-on' : '') + '">مكتوم</button>' +
         '</div></div>' +
       '<button class="row" id="cm-archive">' + (S.chat.archived ? '📤 إلغاء الأرشفة' : '🗄 أرشفة المحادثة') + '</button>' +
+      '<button class="row" id="cm-disappear">⏳ رسائل تختفي: ' + (S.chat.disappear ? Math.round(S.chat.disappear / 60) + ' دقيقة' : 'مقفولة') + '</button>' +
+      '<button class="row" id="cm-export">⬇️ تصدير المحادثة</button>' +
+      '<button class="row" id="cm-channels">📣 القنوات العامة</button>' +
       '<button class="row" id="cm-poll">📊 استطلاع رأي</button>' +
       '<button class="row" id="cm-schedule">⏰ جدولة رسالة</button>' +
       (isGroup ? '<button class="row" id="cm-invite">🔗 لينك دعوة</button><button class="row" id="cm-members">👥 الأعضاء والصلاحيات</button><button class="row" id="cm-add">➕ إضافة أعضاء</button>' : '<button class="row" id="cm-block">' + (S.chatBlocked ? '✅ إلغاء الحظر' : '🚫 حظر المستخدم') + '</button>') +
@@ -860,6 +896,22 @@
       });
     };
     $('#cm-poll').onclick = function () { closeSheet(); pollSheet(); };
+    $('#cm-export').onclick = function () { closeSheet(); exportChat(); };
+    $('#cm-channels').onclick = function () { closeSheet(); channelsSheet(); };
+    $('#cm-disappear').onclick = function () {
+      var opts = [0, 60, 300, 3600, 86400];
+      openModal('<h3>رسائل تختفي</h3><p style="font-size:13px;color:var(--muted)">الرسايل الجديدة بتتمسح بعد المدة دي.</p>' +
+        '<div class="seg" id="ds-seg">' + opts.map(function (o) {
+          return '<button data-d="' + o + '" class="' + (S.chat.disappear === o ? 'is-on' : '') + '">' + (o === 0 ? 'مقفولة' : o < 3600 ? (o / 60) + ' د' : o < 86400 ? (o / 3600) + ' س' : 'يوم') + '</button>';
+        }).join('') + '</div>');
+      $$('#ds-seg button').forEach(function (b) {
+        b.onclick = function () {
+          api('/api/chats/' + S.chat.id + '/disappear', { body: { seconds: Number(b.getAttribute('data-d')) } }).then(function (r) {
+            S.chat = r.chat; updateChat(r.chat); closeModal(); toast('اتحفظ');
+          });
+        };
+      });
+    };
     $('#cm-schedule').onclick = function () { closeSheet(); scheduleSheet(); };
     $('#cm-report').onclick = function () { closeSheet(); reportSheet(); };
     if (isGroup) {
@@ -1206,6 +1258,12 @@
       $('#app').classList.remove('has-conv');
     };
     $('#btn-conv-menu').onclick = convMenu;
+    $('#btn-call').onclick = function () { startCall('audio'); };
+    $('#btn-vcall').onclick = function () { startCall('video'); };
+    $('#call-accept').onclick = acceptCall;
+    $('#call-end').onclick = function () { endCall(false); };
+    $('#lock-go').onclick = unlockApp;
+    $('#lock-pin').onkeydown = function (e) { if (e.key === 'Enter') unlockApp(); };
     $('#btn-conv-search').onclick = function () {
       var bar = $('#conv-search-bar');
       bar.classList.toggle('hidden');
@@ -1569,6 +1627,241 @@
     $$('[placeholder]').forEach(function (el) {
       var ph = el.getAttribute('placeholder');
       if (I18N[ph]) el.setAttribute('placeholder', I18N[ph]);
+    });
+  }
+
+
+  /* ---------- الستوري ---------- */
+  function loadStories() {
+    return api('/api/stories').then(function (r) {
+      S.stories = r.stories;
+      renderStories();
+    }).catch(function () {});
+  }
+
+  function renderStories() {
+    var el = $('#stories');
+    if (!el) return;
+    var html = '<div class="story" id="story-add"><div class="story__add">+</div><div class="story__name">ستوريك</div></div>';
+    (S.stories || []).forEach(function (g, gi) {
+      var seen = g.items.every(function (i) { return i.seen; });
+      html += '<div class="story" data-story="' + gi + '"><div class="story__ring' + (seen ? ' is-seen' : '') + '">' +
+        '<div style="background-image:url(' + esc(g.user.avatar || g.items[0].url) + ')"></div></div>' +
+        '<div class="story__name">' + esc(g.user.name) + '</div></div>';
+    });
+    el.innerHTML = html;
+    $('#story-add').onclick = pickStory;
+    el.onclick = function (e) {
+      var s2 = e.target.closest('[data-story]');
+      if (s2) openStory(Number(s2.getAttribute('data-story')));
+    };
+  }
+
+  function pickStory() {
+    var inp = document.createElement('input');
+    inp.type = 'file';
+    inp.accept = 'image/*,video/*';
+    inp.onchange = function () {
+      var f = inp.files[0]; if (!f) return;
+      var fd = new FormData(); fd.append('file', f);
+      api('/api/upload', { body: fd }).then(function (r) {
+        return api('/api/stories', { body: { mediaUrl: r.url, mediaType: (r.mime || '').indexOf('video') === 0 ? 'video' : 'image' } });
+      }).then(function () { toast('الستوري اتنشرت'); loadStories(); }).catch(function (e) { toast(e.message); });
+    };
+    inp.click();
+  }
+
+  function openStory(gi) {
+    var g = (S.stories || [])[gi];
+    if (!g) return;
+    var idx = 0;
+    var el = document.createElement('div');
+    el.className = 'storyview';
+    function paint() {
+      var it = g.items[idx];
+      el.innerHTML = '<div class="storyview__bar"><i></i></div>' +
+        '<div class="storyview__head"><div style="font-weight:700">' + esc(g.user.name) + '</div><div style="margin-inline-start:auto;cursor:pointer" id="sv-close">✕</div></div>' +
+        '<div class="storyview__body">' + (it.type === 'video'
+          ? '<video src="' + esc(it.url) + '" autoplay playsinline></video>'
+          : '<img src="' + esc(it.url) + '">') + '</div>' +
+        (it.caption ? '<div class="storyview__cap">' + esc(it.caption) + '</div>' : '');
+      document.body.appendChild(el);
+      $('#sv-close').onclick = function () { el.remove(); };
+      api('/api/stories/' + it.id + '/view', { body: {} }).catch(function () {});
+      clearTimeout(el.__t);
+      el.__t = setTimeout(function () {
+        idx++;
+        if (idx >= g.items.length) { el.remove(); loadStories(); return; }
+        paint();
+      }, 6000);
+    }
+    paint();
+  }
+
+  /* ---------- المكالمات ---------- */
+  var call = { pc: null, local: null, peer: null, chatId: null, type: 'audio', incoming: null, active: false };
+
+  function callUI(show, name, state) {
+    var el = $('#call');
+    if (!show) { el.classList.add('hidden'); return; }
+    el.classList.remove('hidden');
+    if (name) $('#call-name').textContent = name;
+    if (state) $('#call-state').textContent = state;
+  }
+
+  function startCall(type) {
+    if (!S.chat || !S.chat.other) return toast('المكالمات للفردي بس دلوقتي');
+    if (!S.ws) return toast('الاتصال بالسيرفر مش جاهز');
+    call.type = type;
+    call.peer = S.chat.other.id;
+    call.chatId = S.chat.id;
+    callUI(true, S.chat.other.name, type === 'video' ? 'فيديو — بيتصل…' : 'بيتصل…');
+    $('#call-accept').classList.add('hidden');
+    getUserMedia(type).then(function (stream) {
+      call.local = stream;
+      $('#call-local').srcObject = stream;
+      var pc = new RTCPeerConnection({ iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] });
+      call.pc = pc;
+      stream.getTracks().forEach(function (t) { pc.addTrack(t, stream); });
+      pc.onicecandidate = function (e) {
+        if (e.candidate) sendCall({ action: 'ice', ice: e.candidate });
+      };
+      pc.ontrack = function (e) {
+        $('#call-remote').srcObject = e.streams[0];
+        $('#call-state').textContent = 'متصل';
+      };
+      return pc.createOffer().then(function (o) { return pc.setLocalDescription(o); }).then(function () {
+        sendCall({ action: 'offer', sdp: pc.localDescription, callType: type });
+      });
+    }).catch(function () { toast('محتاج إذن الكاميرا/المايك'); endCall(true); });
+  }
+
+  function getUserMedia(type) {
+    return navigator.mediaDevices.getUserMedia(type === 'video' ? { audio: true, video: true } : { audio: true });
+  }
+
+  function sendCall(payload) {
+    if (!S.ws) return;
+    payload.type = 'call';
+    payload.to = call.peer;
+    payload.chatId = call.chatId;
+    try { S.ws.send(JSON.stringify(payload)); } catch (e) {}
+  }
+
+  function onCallSignal(m) {
+    if (m.action === 'offer') {
+      if (call.active) { sendCall({ action: 'busy' }); return; }
+      call.incoming = m;
+      call.peer = m.from;
+      call.chatId = m.chatId;
+      call.type = m.callType || 'audio';
+      callUI(true, m.fromName, m.callType === 'video' ? 'مكالمة فيديو واردة' : 'مكالمة صوتية واردة');
+      $('#call-accept').classList.remove('hidden');
+    } else if (m.action === 'answer' && call.pc) {
+      call.pc.setRemoteDescription(new RTCSessionDescription(m.sdp));
+      call.active = true;
+      $('#call-state').textContent = 'متصل';
+    } else if (m.action === 'ice' && call.pc && m.ice) {
+      call.pc.addIceCandidate(new RTCIceCandidate(m.ice)).catch(function () {});
+    } else if (m.action === 'end' || m.action === 'busy' || m.action === 'offline') {
+      toast(m.action === 'offline' ? 'الشخص مش متصل دلوقتي' : m.action === 'busy' ? 'الشخص مشغول' : 'المكالمة اتقفلت');
+      endCall(true);
+    }
+  }
+
+  function acceptCall() {
+    if (!call.incoming) return;
+    var m = call.incoming;
+    $('#call-accept').classList.add('hidden');
+    getUserMedia(call.type).then(function (stream) {
+      call.local = stream;
+      $('#call-local').srcObject = stream;
+      var pc = new RTCPeerConnection({ iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] });
+      call.pc = pc;
+      stream.getTracks().forEach(function (t) { pc.addTrack(t, stream); });
+      pc.onicecandidate = function (e) { if (e.candidate) sendCall({ action: 'ice', ice: e.candidate }); };
+      pc.ontrack = function (e) { $('#call-remote').srcObject = e.streams[0]; $('#call-state').textContent = 'متصل'; };
+      return pc.setRemoteDescription(new RTCSessionDescription(m.sdp))
+        .then(function () { return pc.createAnswer(); })
+        .then(function (a) { return pc.setLocalDescription(a); })
+        .then(function () { sendCall({ action: 'answer', sdp: pc.localDescription }); call.active = true; });
+    }).catch(function () { toast('محتاج إذن الكاميرا/المايك'); sendCall({ action: 'end' }); endCall(true); });
+  }
+
+  function endCall(silent) {
+    if (!silent && S.ws) sendCall({ action: 'end' });
+    if (call.pc) { try { call.pc.close(); } catch (e) {} }
+    if (call.local) call.local.getTracks().forEach(function (t) { t.stop(); });
+    call = { pc: null, local: null, peer: null, chatId: null, type: 'audio', incoming: null, active: false };
+    callUI(false);
+  }
+
+  /* ---------- القفل ---------- */
+  function checkLock() {
+    return api('/api/me/lock').then(function (r) {
+      if (r.lockEnabled) {
+        $('#lock').classList.remove('hidden');
+        setTimeout(function () { $('#lock-pin').focus(); }, 200);
+      }
+    }).catch(function () {});
+  }
+
+  function unlockApp() {
+    api('/api/me/unlock', { body: { pin: $('#lock-pin').value } })
+      .then(function () { $('#lock').classList.add('hidden'); $('#lock-pin').value = ''; })
+      .catch(function (e) { $('#lock-err').textContent = e.message; });
+  }
+
+  /* ---------- تصدير ---------- */
+  function exportChat() {
+    if (!S.chat) return;
+    openModal('<h3>تصدير المحادثة</h3><p style="font-size:13px;color:var(--muted)">تنزيل نسخة من كل الرسايل.</p>' +
+      '<div class="field--row"><button class="btn btn--brand" id="ex-txt">نص (TXT)</button><button class="btn btn--ghost" id="ex-json">JSON</button></div>');
+    $('#ex-txt').onclick = function () { downloadWithAuth('/api/chats/' + S.chat.id + '/export?format=txt', 'chat.txt'); closeModal(); };
+    $('#ex-json').onclick = function () { downloadWithAuth('/api/chats/' + S.chat.id + '/export?format=json', 'chat.json'); closeModal(); };
+  }
+
+  function downloadWithAuth(url, name) {
+    fetch(url, { headers: { Authorization: 'Bearer ' + S.token } })
+      .then(function (r) { return r.blob(); })
+      .then(function (b) {
+        var a = document.createElement('a');
+        a.href = URL.createObjectURL(b);
+        a.download = name;
+        a.click();
+        toast('اتنزل');
+      });
+  }
+
+  /* ---------- القنوات ---------- */
+  function channelsSheet() {
+    api('/api/channels').then(function (r) {
+      openSheet('<h3>القنوات العامة</h3>' +
+        (r.channels.length ? r.channels.map(function (c) {
+          return '<div class="member-row"><div style="flex:1"><div class="pick__name">' + esc(c.title) + '</div>' +
+            '<div class="pick__user">@' + esc(c.handle) + ' • ' + c.members + ' مشترك</div></div>' +
+            (c.joined ? '<button class="btn btn--ghost btn--sm" data-opench="' + c.id + '">فتح</button>'
+              : '<button class="btn btn--brand btn--sm" data-joinch="' + c.id + '">اشترك</button>') + '</div>';
+        }).join('') : '<p style="color:var(--muted);font-size:13px">مفيش قنوات لسه</p>') +
+        '<div class="sep"></div>' +
+        '<label class="field"><span>اسم قناة جديدة</span><input id="ch-title" type="text" placeholder="مثال: أخبار التطبيق"></label>' +
+        '<label class="field" style="margin-top:8px"><span>المعرف (إنجليزي)</span><input id="ch-handle" type="text" placeholder="app_news"></label>' +
+        '<button class="btn btn--brand btn--block" id="ch-create" style="margin-top:10px">إنشاء قناة</button>');
+      $$('#sheet-panel [data-joinch]').forEach(function (b) {
+        b.onclick = function () {
+          api('/api/channels/' + b.getAttribute('data-joinch') + '/join', { body: {} }).then(function (r) {
+            closeSheet(); loadChats().then(function () { openChat(r.chat.id); });
+          });
+        };
+      });
+      $$('#sheet-panel [data-opench]').forEach(function (b) {
+        b.onclick = function () { closeSheet(); openChat(b.getAttribute('data-opench')); };
+      });
+      $('#ch-create').onclick = function () {
+        api('/api/channels', { body: { title: $('#ch-title').value, handle: $('#ch-handle').value } })
+          .then(function (r) { closeSheet(); loadChats().then(function () { openChat(r.chat.id); }); })
+          .catch(function (e) { toast(e.message); });
+      };
     });
   }
 
