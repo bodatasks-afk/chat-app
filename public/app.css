@@ -727,3 +727,16 @@ html[data-theme="light"] .bottom-nav button.is-on{color:var(--brand)}
 html[data-theme="light"] .story__ring.is-seen{background:#E6EBF1}
 html[data-theme="light"] .react{background:rgba(15,23,32,.06)}
 html[data-theme="light"] .msg--out .react{background:rgba(255,255,255,.24);color:#fff}
+
+/* الانتقال للرسالة الأصلية */
+.reply-quote{cursor:pointer;transition:background .15s}
+.reply-quote:hover{background:color-mix(in srgb,var(--brand) 12%,transparent)}
+.msg--hl .bubble{animation:msgHl 1.8s ease}
+@keyframes msgHl{
+  0%{box-shadow:0 0 0 0 color-mix(in srgb,var(--brand) 60%,transparent)}
+  18%{box-shadow:0 0 0 3px color-mix(in srgb,var(--brand) 60%,transparent)}
+  70%{box-shadow:0 0 0 3px color-mix(in srgb,var(--brand) 35%,transparent)}
+  100%{box-shadow:0 0 0 0 transparent}
+}
+.msg--hl .bubble{background:color-mix(in srgb,var(--brand) 14%,var(--card))}
+.msg--out.msg--hl .bubble{background:linear-gradient(150deg,color-mix(in srgb,var(--brand) 96%,#fff),var(--brand))}
