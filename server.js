@@ -1517,6 +1517,23 @@ app.use('/api', (req, res, next) => {
 app.get('/uploads/:name', requireAuth, async (req, res) => {
   const name = String(req.params.name || '');
   if (!/^[a-z0-9._-]+$/i.test(name)) return res.status(400).end();
+  const url = '/uploads/' + name;
+
+  /* صلاحية الوصول: صاحب الملف، أو عضو في المحادثة اللي فيها الملف، أو ستوري/أفاتار */
+  let allowed = false;
+  const msg = db.prepare('SELECT chat_id, sender_id FROM messages WHERE file_url = ? LIMIT 1').get(url);
+  if (msg) {
+    allowed = isMember(msg.chat_id, req.user.id) || msg.sender_id === req.user.id || req.user.role === 'admin';
+  } else {
+    const av = db.prepare('SELECT id FROM users WHERE avatar = ? LIMIT 1').get(url);
+    if (av) allowed = true;
+    else {
+      const st = db.prepare('SELECT id FROM stories WHERE media_url = ? LIMIT 1').get(url);
+      if (st) allowed = true;
+    }
+  }
+  if (!allowed) return res.status(403).json({ error: 'مش مسموح تشوف الملف ده' });
+
   const local = path.join(UPLOAD_DIR, name);
   if (!fs.existsSync(local)) {
     try {
