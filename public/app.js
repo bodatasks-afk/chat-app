@@ -176,10 +176,11 @@
     var username = $('#f-username').value.trim();
     var password = $('#f-password').value;
     var name = $('#f-name').value.trim();
+    var email = $('#f-email') ? $('#f-email').value.trim() : '';
     var btn = $('#auth-submit');
     btn.disabled = true;
     var path = S.authTab === 'register' ? '/api/register' : '/api/login';
-    api(path, { body: { username: username, password: password, name: name } })
+    api(path, { body: { username: username, password: password, name: name, email: email } })
       .then(function (r) {
         S.token = r.token;
         localStorage.setItem('token', r.token);
@@ -1145,23 +1146,104 @@
         '<div id="us-list" style="margin-top:12px"></div></div>';
       function loadUsers() {
         api('/api/admin/users?q=' + encodeURIComponent($('#us-q').value.trim())).then(function (r) {
-          $('#us-list').innerHTML = '<table class="tbl"><tr><th>الاسم</th><th>اليوزر</th><th>الحالة</th><th></th></tr>' +
+          $('#us-list').innerHTML = '<table class="tbl"><tr><th>الاسم</th><th>اليوزر</th><th>البريد</th><th>الحالة</th><th></th></tr>' +
             r.users.map(function (u) {
               return '<tr><td>' + esc(u.name) + (u.role === 'admin' ? ' <span class="pill pill--on">أدمن</span>' : '') + '</td>' +
                 '<td style="color:var(--muted)">@' + esc(u.username) + '</td>' +
+                '<td style="color:var(--muted);font-size:12.5px">' + esc(u.email || '—') + '</td>' +
                 '<td>' + (u.banned ? '<span class="pill pill--off">محظور</span>' : '<span class="pill pill--on">نشط</span>') + '</td>' +
-                '<td style="text-align:end">' + (u.role === 'admin' ? '' :
+                '<td style="text-align:end;white-space:nowrap">' +
+                  '<button class="btn btn--ghost btn--sm" data-open="' + u.id + '">ملف</button>' + (u.role === 'admin' ? '' :
                   '<button class="btn btn--sm ' + (u.banned ? 'btn--ghost' : 'btn--danger') + '" data-ban="' + u.id + '" data-v="' + (u.banned ? '0' : '1') + '">' + (u.banned ? 'فك الحظر' : 'حظر') + '</button>' +
                   ' <button class="btn btn--ghost btn--sm" data-moder="' + u.id + '">مشرف</button>' +
                   ' <button class="btn btn--ghost btn--sm" data-admin="' + u.id + '" data-v="1">أدمن</button>') + '</td></tr>';
             }).join('') + '</table>';
         });
       }
+      function ufDate(t) { return t ? new Date(t).toLocaleString('ar-EG') : '—'; }
+      function ufBytes(n) {
+        n = Number(n) || 0;
+        return n >= 1048576 ? (n / 1048576).toFixed(1) + ' ميجا' : n >= 1024 ? Math.round(n / 1024) + ' ك.ب' : n + ' بايت';
+      }
+      function openUserFile(id) {
+        body.innerHTML = '<div class="card"><div class="field--row" style="align-items:center;gap:10px">' +
+          '<button class="btn btn--ghost btn--sm" id="uf-back">→ رجوع</button><h4 style="margin:0;flex:1">ملف المستخدم</h4></div>' +
+          '<div id="uf-body" style="margin-top:12px;color:var(--muted);font-size:13px">جاري التحميل…</div></div>';
+        $('#uf-back').onclick = loadUsers;
+        api('/api/admin/users/' + id).then(function (r) {
+          var u = r.user, st = r.stats;
+          var html = '<div class="uf-head">' + avatarHTML({ name: u.name, avatar: u.avatar }) +
+            '<div style="flex:1;min-width:0"><div style="font-weight:700;font-size:16px">' + esc(u.name) + '</div>' +
+            '<div style="color:var(--muted);font-size:12.5px">@' + esc(u.username) + (u.email ? ' • ' + esc(u.email) : ' • مفيش بريد') + '</div></div>' +
+            (u.banned ? '<span class="pill pill--off">محظور</span>' : '<span class="pill pill--on">نشط</span>') +
+            (u.role === 'admin' ? '<span class="pill">أدمن</span>' : u.role === 'moderator' ? '<span class="pill">مشرف</span>' : '') + '</div>' +
+            '<div class="grid" style="margin-top:12px">' +
+              '<div class="stat"><b>' + st.messages + '</b><span>رسالة</span></div>' +
+              '<div class="stat"><b>' + st.files + '</b><span>مرفق</span></div>' +
+              '<div class="stat"><b>' + ufBytes(st.fileBytes) + '</b><span>حجم المرفقات</span></div>' +
+              '<div class="stat"><b>' + st.chats + '</b><span>محادثة</span></div>' +
+              '<div class="stat"><b>' + st.sessions + '</b><span>جلسة مفتوحة</span></div>' +
+              '<div class="stat"><b>' + st.devices + '</b><span>جهاز</span></div>' +
+            '</div>' +
+            '<div class="uf-rows">' +
+              '<div><span>تاريخ التسجيل</span><b>' + ufDate(u.createdAt) + '</b></div>' +
+              '<div><span>آخر دخول</span><b>' + ufDate(u.lastLogin) + '</b></div>' +
+              '<div><span>آخر ظهور</span><b>' + ufDate(u.lastSeen) + '</b></div>' +
+              '<div><span>البايو</span><b>' + esc(u.bio || '—') + '</b></div>' +
+              (u.banned && u.banReason ? '<div><span>سبب الحظر</span><b>' + esc(u.banReason) + '</b></div>' : '') +
+            '</div>' +
+            '<div class="field--row" style="margin-top:12px;flex-wrap:wrap;gap:8px">' +
+              '<button class="btn btn--sm ' + (u.banned ? 'btn--ghost' : 'btn--danger') + '" id="uf-ban">' + (u.banned ? 'فك الحظر' : 'حظر') + '</button>' +
+              '<button class="btn btn--ghost btn--sm" id="uf-reset">إعادة تعيين الباسورد</button>' +
+              (u.role === 'admin' ? '' : '<button class="btn btn--danger btn--sm" id="uf-del">حذف الحساب</button>') +
+            '</div>' +
+            '<div id="uf-note"></div>' +
+            (r.devices.length ? '<h5 class="uf-h">الأجهزة</h5>' + r.devices.map(function (d) {
+              return '<div class="member-row"><div style="flex:1;min-width:0"><div style="font-size:12.5px">' + esc(d.ip || '—') + '</div>' +
+                '<div class="uf-ua">' + esc((d.ua || '').slice(0, 70)) + '</div></div>' +
+                '<div style="font-size:11px;color:var(--muted)">' + ufDate(d.lastSeen) + '</div></div>';
+            }).join('') : '') +
+            '<h5 class="uf-h">آخر الرسائل</h5>' +
+            (r.recent.length ? r.recent.map(function (m) {
+              return '<div class="uf-msg"><div class="uf-msg__meta">' + esc(m.chatTitle) + ' • ' + ufDate(m.createdAt) + '</div>' +
+                '<div>' + (m.deleted ? '<i>رسالة محذوفة</i>' : esc((m.body || '').slice(0, 140) || (m.file ? '📎 ' + m.file.name : ''))) + '</div></div>';
+            }).join('') : '<div class="uf-empty">مفيش رسائل</div>') +
+            '<h5 class="uf-h">المرفقات</h5>' +
+            (r.attachments.length ? r.attachments.map(function (f) {
+              return '<div class="uf-msg"><div class="uf-msg__meta">' + esc(f.chat_title || '') + ' • ' + ufDate(f.created_at) + ' • ' + ufBytes(f.file_size) + '</div>' +
+                '<a href="' + esc(f.file_url) + '" target="_blank" rel="noopener" class="uf-link">' + esc(f.file_name || 'ملف') + '</a></div>';
+            }).join('') : '<div class="uf-empty">مفيش مرفقات</div>');
+          $('#uf-body').innerHTML = html;
+          $('#uf-body').style.color = '';
+          $('#uf-ban').onclick = function () {
+            api('/api/admin/users/' + u.id + '/ban', { body: { banned: !u.banned } })
+              .then(function () { toast('تم'); openUserFile(u.id); });
+          };
+          $('#uf-reset').onclick = function () {
+            if (!confirm('هيتقفل حسابه ويبقى باسورد مؤقت. تكمل؟')) return;
+            api('/api/admin/users/' + u.id + '/reset-password', { body: {} }).then(function (x) {
+              $('#uf-note').innerHTML = '<div class="uf-pw"><div class="uf-pw__hint">باسورد مؤقت — قوله للمستخدم مرة واحدة</div>' +
+                '<div class="uf-pw__row"><code id="uf-pw-val">' + esc(x.password) + '</code><button class="btn btn--brand btn--sm" id="uf-copy">نسخ</button></div></div>';
+              $('#uf-copy').onclick = function () {
+                if (navigator.clipboard) navigator.clipboard.writeText(x.password).then(function () { toast('اتنسخ'); });
+              };
+            });
+          };
+          if ($('#uf-del')) $('#uf-del').onclick = function () {
+            if (!confirm('حذف ' + u.name + ' نهائي مع رسائله ومرفقاته؟')) return;
+            if (!confirm('تأكيد أخير: مفيش رجوع بعد كده.')) return;
+            api('/api/admin/users/' + u.id + '/delete', { body: {} })
+              .then(function () { toast('اتحذف'); loadUsers(); })
+              .catch(function (e) { toast(e.message); });
+          };
+        }).catch(function (e) { $('#uf-body').textContent = e.message; });
+      }
       $('#us-go').onclick = loadUsers;
       $('#us-q').onkeydown = function (e) { if (e.key === 'Enter') loadUsers(); };
       loadUsers();
       $('#us-list').onclick = function (e) {
         var b = e.target.closest('button'); if (!b) return;
+        if (b.hasAttribute('data-open')) { openUserFile(b.getAttribute('data-open')); return; }
         if (b.hasAttribute('data-ban')) {
           api('/api/admin/users/' + b.getAttribute('data-ban') + '/ban', { body: { banned: b.getAttribute('data-v') === '1' } })
             .then(function () { loadUsers(); toast('تم'); });

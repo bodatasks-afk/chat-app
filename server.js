@@ -26,6 +26,10 @@ async function blobGet(key) {
   const r = await pool.query('SELECT data FROM app_blobs WHERE key = $1', [key]);
   return r.rows.length ? r.rows[0].data : null;
 }
+async function blobDel(key) {
+  if (!pool) return false;
+  try { await pool.query('DELETE FROM app_blobs WHERE key = $1', [key]); return true; } catch (e) { return false; }
+}
 async function blobPut(key, buf) {
   if (!pool) return false;
   await pool.query(
@@ -258,6 +262,8 @@ function migrate() {
   add("ALTER TABLE chats ADD COLUMN about TEXT DEFAULT ''");
   add("CREATE TABLE IF NOT EXISTS stories(id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER, media_url TEXT, media_type TEXT, caption TEXT, created_at INTEGER, expires_at INTEGER)");
   add("CREATE TABLE IF NOT EXISTS story_views(story_id INTEGER, user_id INTEGER, created_at INTEGER, PRIMARY KEY(story_id,user_id))");
+  add("CREATE TABLE IF NOT EXISTS uploads(name TEXT PRIMARY KEY, owner_id INTEGER, chat_id INTEGER, created_at INTEGER)");
+  add("ALTER TABLE users ADD COLUMN email TEXT DEFAULT ''");
   add("CREATE TABLE IF NOT EXISTS devices(id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER, ip TEXT, ua TEXT, last_seen INTEGER)");
 }
 
@@ -293,8 +299,19 @@ function userPublic(u) {
   if (!u) return null;
   return { id: u.id, username: u.username, name: u.name, avatar: u.avatar, role: u.role, bio: u.bio || '', status: u.status || 'online', lastSeen: u.last_seen || 0 };
 }
+/* كاش صغير للمستخدمين — بيقلل الاستعلامات المتكررة (كل رسالة كانت بتجيب صاحبها من الداتابيز) */
+const userCache = new Map();
+function invalidateUser(id) { userCache.delete(Number(id)); }
 function getUser(id) {
-  return db.prepare('SELECT * FROM users WHERE id = ?').get(id);
+  const k = Number(id);
+  if (!k) return undefined;
+  const hit = userCache.get(k);
+  const t = Date.now();
+  if (hit && t - hit.t < 10000) return hit.u;
+  const u = db.prepare('SELECT * FROM users WHERE id = ?').get(k);
+  if (userCache.size > 3000) userCache.clear();
+  userCache.set(k, { u: u, t: t });
+  return u;
 }
 function getUserByName(name) {
   return db.prepare('SELECT * FROM users WHERE lower(username) = lower(?)').get(name);
@@ -313,12 +330,28 @@ function blockedEither(a, b) {
 }
 function safeJSON(s) { try { return JSON.parse(s); } catch (e) { return null; } }
 function clampStr(s, n) { return String(s == null ? '' : s).slice(0, n); }
+/* LIKE: نشيل الرموز الخاصة عشان البحث ما يرجّعش كل حاجة */
+function likeArg(s) {
+  const clean = String(s == null ? '' : s).trim();
+  if (!clean) return '%\u0000%';
+  /* بنهرّب رموز LIKE بـ ! بدل ما نشيلها — عشان أسماء فيها _ تشتغل */
+  return '%' + clean.replace(/[!%_]/g, '!$&') + '%';
+}
 
 /* ---------------- app ---------------- */
 const app = express();
 app.set('trust proxy', 1);
 app.use(express.json({ limit: '2mb' }));
 app.use(express.urlencoded({ extended: true, limit: '2mb' }));
+
+/* ---------------- وضع الصيانة (لازم يتسجل قبل الـ routes) ---------------- */
+app.use('/api', (req, res, next) => {
+  if (getSetting('maintenance') !== '1') return next();
+  if (req.path.startsWith('/admin') || req.path === '/login' || req.path === '/register' || req.path === '/config' || req.path === '/pages') return next();
+  const u = authUser(req);
+  if (u && (u.role === 'admin' || u.role === 'moderator')) return next();
+  return res.status(503).json({ error: 'التطبيق في وضع الصيانة، جرب تاني بعد شوية', maintenance: true });
+});
 
 const upload = multer({
   storage: multer.diskStorage({
@@ -354,12 +387,22 @@ function requireAuth(req, res, next) {
   const u = authUser(req);
   if (!u) return res.status(401).json({ error: 'محتاج تسجل دخول' });
   req.user = u;
+  const t = nowMs();
+  /* مش بنكتب في الداتابيز مع كل ريكوست — آخر ظهور مرة كل دقيقة، والجهاز مرة كل نص ساعة */
+  if (!u.last_seen || t - u.last_seen > 60000) {
+    try { db.prepare('UPDATE users SET last_seen = ? WHERE id = ?').run(t, u.id); } catch (e) {}
+  }
   try {
     const ip = String(req.headers['x-forwarded-for'] || req.ip || '').split(',')[0].trim();
-    const ua = String(req.headers['user-agent'] || '').slice(0, 200);
-    if (ip) db.prepare('INSERT INTO devices(user_id,ip,ua,last_seen) VALUES(?,?,?,?)').run(u.id, ip, ua, nowMs());
+    if (ip) {
+      const k = u.id + '|' + ip;
+      if (!devSeen.has(k) || t - devSeen.get(k) > 30 * 60 * 1000) {
+        devSeen.set(k, t);
+        const ua = String(req.headers['user-agent'] || '').slice(0, 200);
+        db.prepare('INSERT INTO devices(user_id,ip,ua,last_seen) VALUES(?,?,?,?)').run(u.id, ip, ua, t);
+      }
+    }
   } catch (e) {}
-  db.prepare('UPDATE users SET last_seen = ? WHERE id = ?').run(nowMs(), u.id);
   next();
 }
 function requireAdmin(req, res, next) {
@@ -367,6 +410,7 @@ function requireAdmin(req, res, next) {
   next();
 }
 const loginHits = new Map();
+const devSeen = new Map();
 function rateLimit(key, max, windowMs) {
   const t = Date.now();
   const arr = (loginHits.get(key) || []).filter((x) => t - x < windowMs);
@@ -382,11 +426,13 @@ app.post('/api/register', (req, res) => {
   const username = clampStr(req.body.username, 32).trim().toLowerCase();
   const name = clampStr(req.body.name, 40).trim() || username;
   const pass = String(req.body.password || '');
+  const email = clampStr(req.body.email, 120).trim().toLowerCase();
+  if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) return res.status(400).json({ error: 'البريد الإلكتروني مش صحيح' });
   if (!/^[a-z0-9_.]{3,32}$/.test(username)) return res.status(400).json({ error: 'اسم المستخدم لازم ٣ حروف على الأقل وبحروف إنجليزي وأرقام بس' });
   if (pass.length < 6) return res.status(400).json({ error: 'الباسورد لازم ٦ حروف على الأقل' });
   if (getUserByName(username)) return res.status(409).json({ error: 'اسم المستخدم ده محجوز، اختار غيره' });
-  const r = db.prepare('INSERT INTO users(username,name,pass,role,created_at,last_seen) VALUES(?,?,?,?,?,?)')
-    .run(username, name, bcrypt.hashSync(pass, 10), 'user', nowMs(), nowMs());
+  const r = db.prepare('INSERT INTO users(username,name,pass,role,created_at,last_seen,email) VALUES(?,?,?,?,?,?,?)')
+    .run(username, name, bcrypt.hashSync(pass, 10), 'user', nowMs(), nowMs(), email);
   const id = Number(r.lastInsertRowid);
   const token = issueToken(id);
   setSessionCookie(res, token);
@@ -424,7 +470,7 @@ app.post('/api/logout', requireAuth, (req, res) => {
 });
 
 app.get('/api/me', requireAuth, (req, res) => {
-  res.json({ user: userPublic(req.user), config: publicConfig() });
+  res.json({ user: Object.assign(userPublic(req.user), { email: req.user.email || '' }), config: publicConfig() });
 });
 
 app.get('/api/config', (req, res) => {
@@ -437,6 +483,7 @@ app.post('/api/me', requireAuth, (req, res) => {
   const avatar = req.body.avatar === undefined ? req.user.avatar : clampStr(req.body.avatar, 300);
   if (name) db.prepare('UPDATE users SET name = ?, bio = ?, avatar = ? WHERE id = ?').run(name, bio, avatar, req.user.id);
   else db.prepare('UPDATE users SET bio = ?, avatar = ? WHERE id = ?').run(bio, avatar, req.user.id);
+  invalidateUser(req.user.id);
   const u = userPublic(getUser(req.user.id));
   emitTo([req.user.id], { type: 'user', user: u });
   res.json({ user: u });
@@ -448,6 +495,7 @@ app.post('/api/me/password', requireAuth, (req, res) => {
   if (!bcrypt.compareSync(oldPass, req.user.pass)) return res.status(400).json({ error: 'الباسورد القديم غلط' });
   if (newPass.length < 6) return res.status(400).json({ error: 'الباسورد الجديد لازم ٦ حروف على الأقل' });
   db.prepare('UPDATE users SET pass = ? WHERE id = ?').run(bcrypt.hashSync(newPass, 10), req.user.id);
+  invalidateUser(req.user.id);
   res.json({ ok: true });
 });
 
@@ -456,8 +504,8 @@ app.get('/api/users', requireAuth, (req, res) => {
   const q = clampStr(req.query.q, 40).trim();
   let rows;
   if (q) {
-    rows = db.prepare("SELECT * FROM users WHERE (lower(name) LIKE ? OR lower(username) LIKE ?) AND id != ? ORDER BY name LIMIT 30")
-      .all('%' + q.toLowerCase() + '%', '%' + q.toLowerCase() + '%', req.user.id);
+    rows = db.prepare("SELECT * FROM users WHERE (lower(name) LIKE ? ESCAPE '!' OR lower(username) LIKE ? ESCAPE '!') AND id != ? ORDER BY name LIMIT 30")
+      .all(likeArg(q.toLowerCase()), likeArg(q.toLowerCase()), req.user.id);
   } else {
     rows = db.prepare('SELECT * FROM users WHERE id != ? ORDER BY last_seen DESC LIMIT 30').all(req.user.id);
   }
@@ -486,12 +534,12 @@ app.post('/api/users/:id/block', requireAuth, (req, res) => {
 function chatForUser(chatId, userId) {
   const chat = db.prepare('SELECT * FROM chats WHERE id = ?').get(chatId);
   if (!chat || !isMember(chatId, userId)) return null;
-  const members = db.prepare(`SELECT u.*, m.role AS member_role, m.muted, m.last_read_at FROM chat_members m
+  const members = db.prepare(`SELECT u.*, m.role AS member_role, m.muted, m.last_read_at, m.read_up_to FROM chat_members m
     JOIN users u ON u.id = m.user_id WHERE m.chat_id = ?`).all(chatId);
   const mine = members.find((m) => m.id === userId) || {};
   const last = db.prepare(`SELECT * FROM messages WHERE chat_id = ? ORDER BY id DESC LIMIT 1`).get(chatId);
   const unread = db.prepare('SELECT COUNT(*) AS c FROM messages WHERE chat_id = ? AND id > ? AND sender_id != ?')
-    .get(chatId, mine.last_read_at || 0, userId).c;
+    .get(chatId, mine.read_up_to || 0, userId).c;
   const other = chat.type === 'direct' ? members.find((m) => m.id !== userId) : null;
   return {
     id: chat.id,
@@ -609,7 +657,13 @@ app.post('/api/chats', requireAuth, (req, res) => {
     if (blockedEither(req.user.id, other)) return res.status(403).json({ error: 'مش ممكن تبدأ محادثة مع الشخص ده' });
     const key = [req.user.id, other].sort((a, b) => a - b).join(':');
     const existing = db.prepare('SELECT * FROM chats WHERE direct_key = ?').get(key);
-    if (existing) return res.json({ chat: chatForUser(existing.id, req.user.id) });
+    if (existing) {
+      /* لو حد قفل المحادثة قبل كده، لازم نرجّعه عضو بدل ما نرجّع محادثة فاضية */
+      const t0 = nowMs();
+      db.prepare('INSERT OR IGNORE INTO chat_members(chat_id,user_id,role,joined_at,last_read_at) VALUES(?,?,?,?,?)').run(existing.id, req.user.id, 'member', t0, t0);
+      db.prepare('INSERT OR IGNORE INTO chat_members(chat_id,user_id,role,joined_at,last_read_at) VALUES(?,?,?,?,?)').run(existing.id, other, 'member', t0, 0);
+      return res.json({ chat: chatForUser(existing.id, req.user.id) });
+    }
     const t = nowMs();
     const r = db.prepare('INSERT INTO chats(type,created_by,created_at,updated_at,direct_key) VALUES(?,?,?,?,?)')
       .run('direct', req.user.id, t, t, key);
@@ -648,8 +702,8 @@ app.get('/api/chats/:id/messages', requireAuth, (req, res) => {
   const limit = Math.min(Number(req.query.limit) || 40, 100);
   let rows;
   if (q) {
-    rows = db.prepare('SELECT * FROM messages WHERE chat_id = ? AND deleted = 0 AND body LIKE ? ORDER BY id DESC LIMIT 60')
-      .all(chatId, '%' + q + '%').reverse();
+    rows = db.prepare("SELECT * FROM messages WHERE chat_id = ? AND deleted = 0 AND body LIKE ? ESCAPE '!' ORDER BY id DESC LIMIT 60")
+      .all(chatId, likeArg(q)).reverse();
   } else if (before) {
     rows = db.prepare('SELECT * FROM messages WHERE chat_id = ? AND id < ? ORDER BY id DESC LIMIT ?').all(chatId, before, limit).reverse();
   } else {
@@ -691,7 +745,11 @@ app.post('/api/chats/:id/messages', requireAuth, (req, res) => {
   const fileUrl = req.body.fileUrl ? clampStr(req.body.fileUrl, 400) : null;
   if (!body && !fileUrl) return res.status(400).json({ error: 'الرسالة فاضية' });
   if (fileUrl && !/^\/uploads\/[a-z0-9.-]+$/i.test(fileUrl)) return res.status(400).json({ error: 'ملف غير صالح' });
-  const replyTo = Number(req.body.replyTo) || null;
+  let replyTo = Number(req.body.replyTo) || null;
+  if (replyTo) {
+    const rm = db.prepare('SELECT chat_id FROM messages WHERE id = ?').get(replyTo);
+    if (!rm || rm.chat_id !== chatId) replyTo = null; /* ممنوع تردّ على رسالة من محادثة تانية */
+  }
   const t = nowMs();
   const expireAt = chat.disappear > 0 ? t + chat.disappear * 1000 : null;
   const r = db.prepare(`INSERT INTO messages(chat_id,sender_id,type,body,file_url,file_name,file_size,mime,reply_to,created_at,expire_at)
@@ -700,6 +758,9 @@ app.post('/api/chats/:id/messages', requireAuth, (req, res) => {
       Number(req.body.fileSize) || null, clampStr(req.body.mime, 100) || null, replyTo, t, expireAt);
   db.prepare('UPDATE chats SET updated_at = ? WHERE id = ?').run(t, chatId);
   db.prepare('UPDATE chat_members SET last_read_at = ? WHERE chat_id = ? AND user_id = ?').run(t, chatId, req.user.id);
+  if (fileUrl) {
+    try { db.prepare('UPDATE uploads SET chat_id = ?, owner_id = COALESCE(owner_id, ?) WHERE name = ?').run(chatId, req.user.id, fileUrl.split('/').pop()); } catch (e) {}
+  }
   const msg = messageOut(db.prepare('SELECT * FROM messages WHERE id = ?').get(Number(r.lastInsertRowid)));
   const ids = memberIds(chatId);
   for (const uid of ids) {
@@ -792,9 +853,9 @@ app.get('/api/search', requireAuth, (req, res) => {
   const rows = db.prepare(`SELECT m.*, c.type AS chat_type, c.title AS chat_title FROM messages m
     JOIN chats c ON c.id = m.chat_id
     JOIN chat_members cm ON cm.chat_id = m.chat_id AND cm.user_id = ?
-    WHERE m.deleted = 0 AND m.body LIKE ? ORDER BY m.id DESC LIMIT 40`).all(req.user.id, '%' + q + '%');
-  const users = db.prepare("SELECT * FROM users WHERE lower(name) LIKE ? OR lower(username) LIKE ? LIMIT 20")
-    .all('%' + q.toLowerCase() + '%', '%' + q.toLowerCase() + '%').map(userPublic);
+    WHERE m.deleted = 0 AND m.body LIKE ? ESCAPE '!' ORDER BY m.id DESC LIMIT 40`).all(req.user.id, likeArg(q));
+  const users = db.prepare("SELECT * FROM users WHERE lower(name) LIKE ? ESCAPE '!' OR lower(username) LIKE ? ESCAPE '!' LIMIT 20")
+    .all(likeArg(q.toLowerCase()), likeArg(q.toLowerCase())).map(userPublic);
   res.json({
     messages: rows.map((r) => ({ ...messageOut(r), chatTitle: r.chat_type === 'group' ? r.chat_title : null })),
     users
@@ -803,15 +864,27 @@ app.get('/api/search', requireAuth, (req, res) => {
 
 /* ---------------- uploads ---------------- */
 app.post('/api/upload', requireAuth, (req, res) => {
-  upload.single('file')(req, res, (err) => {
+  upload.single('file')(req, res, async (err) => {
     if (err) return res.status(400).json({ error: err.code === 'LIMIT_FILE_SIZE' ? 'الملف أكبر من ٢٥ ميجا' : 'مشكلة في رفع الملف' });
     if (!req.file) return res.status(400).json({ error: 'مفيش ملف' });
     if (!ALLOWED_MIME.test(req.file.mimetype || '')) {
       fs.unlink(req.file.path, () => {});
       return res.status(400).json({ error: 'نوع الملف مش مدعوم' });
     }
-    try { fs.readFileSync(req.file.path); } catch (e) {}
-    blobPut('media/' + req.file.filename, fs.readFileSync(req.file.path)).catch(function (e) { console.error('[persist] media', e.message); });
+    if (!req.file.size) { try { fs.unlinkSync(req.file.path); } catch (e) {} return res.status(400).json({ error: 'الملف فاضي' }); }
+    try { db.prepare('INSERT OR REPLACE INTO uploads(name,owner_id,created_at) VALUES(?,?,?)').run(req.file.filename, req.user.id, nowMs()); } catch (e) {}
+    /* لازم الملف يتخزن في Supabase قبل ما نقول للمستخدم إن الرفع نجح */
+    if (pool) {
+      try {
+        const ok = await blobPut('media/' + req.file.filename, fs.readFileSync(req.file.path));
+        if (!ok) throw new Error('blobPut failed');
+      } catch (e) {
+        console.error('[persist] media', e.message);
+        try { fs.unlinkSync(req.file.path); } catch (e2) {}
+        try { db.prepare('DELETE FROM uploads WHERE name = ?').run(req.file.filename); } catch (e2) {}
+        return res.status(500).json({ error: 'الرفع فشل، جرب تاني' });
+      }
+    }
     res.json({
       url: '/uploads/' + req.file.filename,
       name: req.file.originalname || req.file.filename,
@@ -891,9 +964,9 @@ app.get('/api/admin/stats', requireAuth, requireAdmin, (req, res) => {
 app.get('/api/admin/users', requireAuth, requireAdmin, (req, res) => {
   const q = clampStr(req.query.q, 40).trim().toLowerCase();
   const rows = q
-    ? db.prepare("SELECT * FROM users WHERE lower(name) LIKE ? OR lower(username) LIKE ? ORDER BY id DESC LIMIT 200").all('%' + q + '%', '%' + q + '%')
+    ? db.prepare("SELECT * FROM users WHERE lower(name) LIKE ? ESCAPE '!' OR lower(username) LIKE ? ESCAPE '!' ORDER BY id DESC LIMIT 200").all(likeArg(q), likeArg(q))
     : db.prepare('SELECT * FROM users ORDER BY id DESC LIMIT 200').all();
-  res.json({ users: rows.map((u) => ({ ...userPublic(u), banned: !!u.banned, createdAt: u.created_at, lastSeen: u.last_seen })) });
+  res.json({ users: rows.map((u) => ({ ...userPublic(u), email: u.email || '', banned: !!u.banned, createdAt: u.created_at, lastSeen: u.last_seen })) });
 });
 
 app.post('/api/admin/users/:id/ban', requireAuth, requireAdmin, (req, res) => {
@@ -903,6 +976,7 @@ app.post('/api/admin/users/:id/ban', requireAuth, requireAdmin, (req, res) => {
   if (u.role === 'admin') return res.status(400).json({ error: 'مش ممكن تحظر أدمن' });
   db.prepare('UPDATE users SET banned = ?, ban_reason = ?, ban_ip = ? WHERE id = ?')
     .run(req.body.banned ? 1 : 0, clampStr(req.body.reason, 200), clampStr(req.body.banIp, 60), id);
+  invalidateUser(id);
   logAdmin(req.user.id, req.body.banned ? 'ban' : 'unban', id, clampStr(req.body.reason, 200));
   if (req.body.banned) {
     db.prepare('DELETE FROM sessions WHERE user_id = ?').run(id);
@@ -914,7 +988,88 @@ app.post('/api/admin/users/:id/ban', requireAuth, requireAdmin, (req, res) => {
 app.post('/api/admin/users/:id/make-admin', requireAuth, requireAdmin, (req, res) => {
   const id = Number(req.params.id);
   db.prepare("UPDATE users SET role = ? WHERE id = ?").run(req.body.admin ? 'admin' : 'user', id);
+  invalidateUser(id);
+  logAdmin(req.user.id, 'make-admin', id, req.body.admin ? 'on' : 'off');
   res.json({ ok: true });
+});
+
+/* ---------- ملف المستخدم الكامل (لوحة الإدارة) ---------- */
+app.get('/api/admin/users/:id', requireAuth, requireAdmin, (req, res) => {
+  const u = getUser(Number(req.params.id));
+  if (!u) return res.status(404).json({ error: 'المستخدم مش موجود' });
+  const msgs = db.prepare('SELECT COUNT(*) c FROM messages WHERE sender_id = ?').get(u.id).c;
+  const files = db.prepare("SELECT COUNT(*) c, COALESCE(SUM(file_size),0) s FROM messages WHERE sender_id = ? AND file_url IS NOT NULL").get(u.id);
+  const chats = db.prepare('SELECT COUNT(*) c FROM chat_members WHERE user_id = ?').get(u.id).c;
+  const sessions = db.prepare('SELECT COUNT(*) c FROM sessions WHERE user_id = ?').get(u.id).c;
+  const devices = db.prepare('SELECT ip, ua, MAX(last_seen) t FROM devices WHERE user_id = ? GROUP BY ip, ua ORDER BY t DESC LIMIT 6').all(u.id);
+  const recent = db.prepare(`SELECT m.*, c.title AS chat_title, c.type AS chat_type FROM messages m
+    JOIN chats c ON c.id = m.chat_id WHERE m.sender_id = ? ORDER BY m.id DESC LIMIT 30`).all(u.id)
+    .map((r) => Object.assign(messageOut(r), { chatTitle: r.chat_type === 'direct' ? 'محادثة' : (r.chat_title || 'جروب') }));
+  const attachments = db.prepare(`SELECT m.id, m.file_url, m.file_name, m.file_size, m.mime, m.created_at, c.title AS chat_title
+    FROM messages m JOIN chats c ON c.id = m.chat_id WHERE m.sender_id = ? AND m.file_url IS NOT NULL ORDER BY m.id DESC LIMIT 30`).all(u.id);
+  const lastLogin = db.prepare('SELECT MAX(created_at) t FROM sessions WHERE user_id = ?').get(u.id).t || u.last_seen || 0;
+  res.json({
+    user: {
+      id: u.id, username: u.username, name: u.name, email: u.email || '', bio: u.bio || '',
+      avatar: u.avatar || null, role: u.role, perms: u.perms || '', banned: !!u.banned,
+      banReason: u.ban_reason || '', createdAt: u.created_at, lastSeen: u.last_seen || 0, lastLogin
+    },
+    stats: { messages: msgs, files: files.c, fileBytes: files.s || 0, chats, sessions, devices: devices.length },
+    devices: devices.map((d) => ({ ip: d.ip, ua: d.ua, lastSeen: d.t })),
+    recent, attachments
+  });
+});
+
+/* ---------- إعادة تعيين الباسورد ---------- */
+app.post('/api/admin/users/:id/reset-password', requireAuth, requireAdmin, (req, res) => {
+  const id = Number(req.params.id);
+  const u = getUser(id);
+  if (!u) return res.status(404).json({ error: 'المستخدم مش موجود' });
+  if (u.role === 'admin' && u.id !== req.user.id) return res.status(403).json({ error: 'مش ممكن تعيد تعيين باسورد أدمن تاني' });
+  const tmp = 'tmp-' + crypto.randomBytes(4).toString('hex');
+  db.prepare('UPDATE users SET pass = ? WHERE id = ?').run(bcrypt.hashSync(tmp, 10), id);
+  db.prepare('DELETE FROM sessions WHERE user_id = ?').run(id);
+  invalidateUser(id);
+  logAdmin(req.user.id, 'reset-password', id, '');
+  res.json({ password: tmp });
+});
+
+/* ---------- حذف مستخدم نهائي ---------- */
+app.post('/api/admin/users/:id/delete', requireAuth, requireAdmin, (req, res) => {
+  const id = Number(req.params.id);
+  const u = getUser(id);
+  if (!u) return res.status(404).json({ error: 'المستخدم مش موجود' });
+  if (u.id === req.user.id) return res.status(400).json({ error: 'مش ممكن تحذف نفسك' });
+  if (u.role === 'admin') return res.status(403).json({ error: 'مش ممكن تحذف أدمن' });
+  const media = db.prepare("SELECT file_url FROM messages WHERE sender_id = ? AND file_url IS NOT NULL").all(id)
+    .map((r) => String(r.file_url).split('/').pop()).filter(Boolean);
+  const tx = [
+    'DELETE FROM chat_members WHERE user_id = ?',
+    'DELETE FROM messages WHERE sender_id = ?',
+    'DELETE FROM reactions WHERE user_id = ?',
+    'DELETE FROM poll_votes WHERE user_id = ?',
+    'DELETE FROM sessions WHERE user_id = ?',
+    'DELETE FROM devices WHERE user_id = ?',
+    'DELETE FROM push_subs WHERE user_id = ?',
+    'DELETE FROM blocks WHERE blocker_id = ? OR blocked_id = ?',
+    'DELETE FROM stories WHERE user_id = ?',
+    'DELETE FROM folders WHERE user_id = ?',
+    'DELETE FROM scheduled WHERE sender_id = ?',
+    'DELETE FROM reports WHERE reporter_id = ? OR target_user_id = ?',
+    'DELETE FROM uploads WHERE owner_id = ?'
+  ];
+  for (const q of tx) {
+    const n = (q.match(/\?/g) || []).length;
+    try { db.prepare(q).run.apply(db.prepare(q), new Array(n).fill(id)); } catch (e) { console.error('[del-user]', e.message); }
+  }
+  db.prepare('DELETE FROM users WHERE id = ?').run(id);
+  invalidateUser(id);
+  for (const n of media) {
+    try { fs.unlinkSync(path.join(UPLOAD_DIR, n)); } catch (e) {}
+    blobDel('media/' + n).catch(function () {});
+  }
+  logAdmin(req.user.id, 'delete-user', id, u.username);
+  res.json({ ok: true, media: media.length });
 });
 
 app.get('/api/admin/reports', requireAuth, requireAdmin, (req, res) => {
@@ -1014,10 +1169,27 @@ wss.on('connection', (ws, req) => {
   db.prepare('UPDATE users SET last_seen = ? WHERE id = ?').run(nowMs(), u.id);
   broadcast({ type: 'presence', online: presenceList() });
   ws.send(JSON.stringify({ type: 'hello', userId: u.id, online: presenceList() }));
+  /* كل الرسايل اللي في محادثاته بقت "واصلة" للجهاز */
+  try {
+    const myChats = db.prepare('SELECT chat_id FROM chat_members WHERE user_id = ?').all(u.id).map((r) => r.chat_id);
+    for (const chId of myChats) {
+      const top = db.prepare('SELECT COALESCE(MAX(id),0) m FROM messages WHERE chat_id = ?').get(chId).m;
+      if (!top) continue;
+      const before = db.prepare('SELECT delivered_up_to FROM chat_members WHERE chat_id = ? AND user_id = ?').get(chId, u.id);
+      db.prepare('UPDATE chat_members SET delivered_up_to = MAX(delivered_up_to, ?) WHERE chat_id = ? AND user_id = ?').run(top, chId, u.id);
+      if (!before || before.delivered_up_to < top) {
+        const senders = db.prepare('SELECT DISTINCT sender_id FROM messages WHERE chat_id = ? AND id <= ?').all(chId, top).map((r) => r.sender_id).filter((id) => id && id !== u.id);
+        for (const sid of senders) {
+          const own = db.prepare('SELECT * FROM messages WHERE chat_id = ? AND sender_id = ? ORDER BY id DESC LIMIT 1').get(chId, sid);
+          if (own) emitTo([sid], { type: 'receipt', chatId: chId, message: messageOut(own) });
+        }
+      }
+    }
+  } catch (e) {}
 
   ws.on('message', (raw) => {
     let m; try { m = JSON.parse(raw.toString()); } catch (e) { return; }
-    if (m.type === 'typing' && m.chatId) {
+    if (m.type === 'typing' && m.chatId && isMember(Number(m.chatId), u.id)) {
       const ids = memberIds(Number(m.chatId)).filter((id) => id !== u.id);
       emitTo(ids, { type: 'typing', chatId: Number(m.chatId), userId: u.id, name: u.name, typing: !!m.typing });
     } else if (m.type === 'ping') {
@@ -1225,6 +1397,9 @@ function dispatchScheduled() {
 setInterval(dispatchScheduled, 20000);
 
 /* ---- مجلدات ---- */
+function folderIds(v) {
+  return (Array.isArray(v) ? v : []).map(Number).filter((n) => n > 0).slice(0, 200);
+}
 app.get('/api/folders', requireAuth, (req, res) => {
   const rows = db.prepare('SELECT * FROM folders WHERE user_id = ? ORDER BY id').all(req.user.id);
   res.json({ folders: rows.map((f) => ({ id: f.id, name: f.name, emoji: f.emoji, chatIds: safeJSON(f.chat_ids) || [] })) });
@@ -1233,14 +1408,14 @@ app.post('/api/folders', requireAuth, (req, res) => {
   const name = clampStr(req.body.name, 40).trim();
   if (!name) return res.status(400).json({ error: 'اسم المجلد مطلوب' });
   const r = db.prepare('INSERT INTO folders(user_id,name,emoji,chat_ids,created_at) VALUES(?,?,?,?,?)')
-    .run(req.user.id, name, clampStr(req.body.emoji, 4) || '📁', JSON.stringify(req.body.chatIds || []), nowMs());
+    .run(req.user.id, name, clampStr(req.body.emoji, 4) || '📁', JSON.stringify(folderIds(req.body.chatIds)), nowMs());
   res.json({ id: Number(r.lastInsertRowid) });
 });
 app.post('/api/folders/:id', requireAuth, (req, res) => {
   const f = db.prepare('SELECT * FROM folders WHERE id = ? AND user_id = ?').get(Number(req.params.id), req.user.id);
   if (!f) return res.status(404).json({ error: 'مش موجود' });
   db.prepare('UPDATE folders SET name = ?, emoji = ?, chat_ids = ? WHERE id = ?')
-    .run(clampStr(req.body.name, 40) || f.name, clampStr(req.body.emoji, 4) || f.emoji, JSON.stringify(req.body.chatIds || safeJSON(f.chat_ids) || []), f.id);
+    .run(clampStr(req.body.name, 40) || f.name, clampStr(req.body.emoji, 4) || f.emoji, JSON.stringify(req.body.chatIds === undefined ? (safeJSON(f.chat_ids) || []) : folderIds(req.body.chatIds)), f.id);
   res.json({ ok: true });
 });
 app.post('/api/folders/:id/delete', requireAuth, (req, res) => {
@@ -1252,6 +1427,7 @@ app.post('/api/folders/:id/delete', requireAuth, (req, res) => {
 app.post('/api/me/status', requireAuth, (req, res) => {
   const st = ['online', 'busy', 'away'].includes(req.body.status) ? req.body.status : 'online';
   db.prepare('UPDATE users SET status = ?, about = ? WHERE id = ?').run(st, clampStr(req.body.about, 120), req.user.id);
+  invalidateUser(req.user.id);
   const u = userPublic(getUser(req.user.id));
   emitTo([req.user.id], { type: 'user', user: u });
   res.json({ user: u });
@@ -1276,7 +1452,7 @@ app.get('/api/search/advanced', requireAuth, (req, res) => {
     JOIN chat_members cm ON cm.chat_id = m.chat_id AND cm.user_id = ?
     WHERE m.deleted = 0`;
   const args = [req.user.id];
-  if (q) { sql += ' AND m.body LIKE ?'; args.push('%' + q + '%'); }
+  if (q) { sql += " AND m.body LIKE ? ESCAPE '!'"; args.push(likeArg(q)); }
   if (from) { sql += ' AND m.created_at >= ?'; args.push(from); }
   if (to) { sql += ' AND m.created_at <= ?'; args.push(to); }
   if (type) { sql += ' AND m.type = ?'; args.push(type); }
@@ -1317,6 +1493,7 @@ app.post('/api/admin/users/:id/role', requireAuth, requireAdmin, (req, res) => {
   const role = ['user', 'moderator', 'admin'].includes(req.body.role) ? req.body.role : 'user';
   const perms = Array.isArray(req.body.perms) ? req.body.perms.join(',') : '';
   db.prepare('UPDATE users SET role = ?, perms = ? WHERE id = ?').run(role, perms, id);
+  invalidateUser(id);
   logAdmin(req.user.id, 'role', id, role + ' ' + perms);
   res.json({ ok: true });
 });
@@ -1406,20 +1583,36 @@ function cleanupExpired() {
 }
 setInterval(cleanupExpired, 30000);
 
+/* تنظيف الخرايط اللي بتكبر مع الوقت */
+setInterval(function () {
+  try {
+    loginHits.clear(); sendHits.clear();
+    const t = Date.now();
+    for (const [k, v] of devSeen) if (t - v > 60 * 60 * 1000) devSeen.delete(k);
+  } catch (e) {}
+}, 15 * 60 * 1000);
+
 /* ---- قفل الشات ببين ---- */
 app.post('/api/me/lock', requireAuth, (req, res) => {
   const enabled = !!req.body.enabled;
   const pin = String(req.body.pin || '');
   if (enabled && !/^\d{4,8}$/.test(pin)) return res.status(400).json({ error: 'الرقم السري ٤ لـ ٨ أرقام' });
+  invalidateUser(req.user.id);
   db.prepare('UPDATE users SET pin_hash = ?, lock_enabled = ? WHERE id = ?')
-    .run(enabled ? sha('pin:' + pin) : '', enabled ? 1 : 0, req.user.id);
+    .run(enabled ? bcrypt.hashSync('pin:' + pin, 10) : '', enabled ? 1 : 0, req.user.id);
   res.json({ lockEnabled: enabled });
 });
 
 app.post('/api/me/unlock', requireAuth, (req, res) => {
   const u = getUser(req.user.id);
   if (!u.lock_enabled) return res.json({ ok: true });
-  if (sha('pin:' + String(req.body.pin || '')) !== u.pin_hash) return res.status(400).json({ error: 'الرقم غلط' });
+  /* ٦ محاولات كل ١٠ دقايق — قبل كده كان ممكن تجرب ١٠٠٠٠ رقم */
+  if (!rateLimit('unlock:' + u.id, 6, 10 * 60 * 1000)) return res.status(429).json({ error: 'محاولات كتير، استنى ١٠ دقايق' });
+  const pin = String(req.body.pin || '');
+  const stored = String(u.pin_hash || '');
+  const ok = stored.startsWith('$2') ? bcrypt.compareSync('pin:' + pin, stored) : (sha('pin:' + pin) === stored);
+  if (!ok) return res.status(400).json({ error: 'الرقم غلط' });
+  if (!stored.startsWith('$2')) db.prepare('UPDATE users SET pin_hash = ? WHERE id = ?').run(bcrypt.hashSync('pin:' + pin, 10), u.id);
   res.json({ ok: true });
 });
 
@@ -1433,6 +1626,7 @@ app.post('/api/me/webauthn', requireAuth, (req, res) => {
   if (req.body.remove) { db.prepare("UPDATE users SET webauthn_id = '' WHERE id = ?").run(req.user.id); return res.json({ ok: true, hasBio: false }); }
   if (!id) return res.status(400).json({ error: 'بيانات ناقصة' });
   db.prepare('UPDATE users SET webauthn_id = ? WHERE id = ?').run(id, req.user.id);
+  invalidateUser(req.user.id);
   res.json({ ok: true, hasBio: true });
 });
 
@@ -1504,15 +1698,6 @@ app.post('/api/channels/:id/join', requireAuth, (req, res) => {
   res.json({ chat: chatForUser(id, req.user.id) });
 });
 
-/* ---------------- وضع الصيانة ---------------- */
-app.use('/api', (req, res, next) => {
-  if (getSetting('maintenance') !== '1') return next();
-  if (req.path.startsWith('/admin') || req.path === '/login' || req.path === '/config' || req.path === '/pages') return next();
-  const u = authUser(req);
-  if (u && (u.role === 'admin' || u.role === 'moderator')) return next();
-  return res.status(503).json({ error: 'التطبيق في وضع الصيانة، جرب تاني بعد شوية', maintenance: true });
-});
-
 /* ---------------- static ---------------- */
 app.get('/uploads/:name', requireAuth, async (req, res) => {
   const name = String(req.params.name || '');
@@ -1521,10 +1706,18 @@ app.get('/uploads/:name', requireAuth, async (req, res) => {
 
   /* صلاحية الوصول: صاحب الملف، أو عضو في المحادثة اللي فيها الملف، أو ستوري/أفاتار */
   let allowed = false;
+  if (req.user.role === 'admin') allowed = true;
+  if (!allowed) {
+    const own = db.prepare('SELECT owner_id, chat_id FROM uploads WHERE name = ?').get(name);
+    if (own) {
+      if (own.owner_id === req.user.id) allowed = true;
+      else if (own.chat_id && isMember(own.chat_id, req.user.id)) allowed = true;
+    }
+  }
   const msg = db.prepare('SELECT chat_id, sender_id FROM messages WHERE file_url = ? LIMIT 1').get(url);
-  if (msg) {
-    allowed = isMember(msg.chat_id, req.user.id) || msg.sender_id === req.user.id || req.user.role === 'admin';
-  } else {
+  if (!allowed && msg) {
+    allowed = isMember(msg.chat_id, req.user.id) || msg.sender_id === req.user.id;
+  } else if (!allowed) {
     const av = db.prepare('SELECT id FROM users WHERE avatar = ? LIMIT 1').get(url);
     if (av) allowed = true;
     else {
