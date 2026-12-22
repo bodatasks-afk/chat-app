@@ -1773,9 +1773,20 @@ app.use(express.static(path.join(ROOT, 'public'), {
   }
 }));
 app.get('/healthz', (req, res) => res.json({ ok: true, up: process.uptime() }));
+/* بصمة النسخة على ملفات CSS/JS — تضمن إن أي تحديث يوصل للمستخدم حتى لو المتصفح كاش الصفحة */
+const BUILD_ID = String(process.env.RENDER_GIT_COMMIT || process.env.BUILD_ID || Date.now()).slice(0, 10);
+let INDEX_HTML = null;
+function indexHtml() {
+  if (INDEX_HTML) return INDEX_HTML;
+  let html = fs.readFileSync(path.join(ROOT, 'public', 'index.html'), 'utf8');
+  html = html.replace(/(src|href)="(\/(?:app|splash)\.(?:css|js))"/g, '$1="$2?v=' + BUILD_ID + '"');
+  INDEX_HTML = html;
+  return html;
+}
 app.get('*', (req, res) => {
   if (req.path.startsWith('/api/')) return res.status(404).json({ error: 'not found' });
-  res.sendFile(path.join(ROOT, 'public', 'index.html'));
+  res.setHeader('Cache-Control', 'no-cache');
+  res.type('html').send(indexHtml());
 });
 
 /* ---------------- admin bootstrap ---------------- */
