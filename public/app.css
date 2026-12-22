@@ -589,3 +589,18 @@ html[data-theme="dark"] .member-row{border-color:var(--line)}
 .admin .grid .stat b{font-size:19px;display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .admin .grid .stat span{font-size:11.5px;color:var(--muted);display:block;margin-top:2px}
 @media(max-width:719px){.admin .grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+/* توحيد كامل: مفيش ألوان بنّية فاضلة من البالِت القديم */
+html[data-theme="dark"] .stat{background:var(--bg-2);border-color:var(--line)}
+html[data-theme="dark"] .admin__tab{background:var(--card);border-color:var(--line);color:var(--muted)}
+html[data-theme="dark"] .admin__tab.is-on{background:var(--card-2);color:var(--ink);border-color:color-mix(in srgb,var(--brand) 55%,transparent)}
+html[data-theme="dark"] .pill{background:var(--card-2);color:var(--ink-2)}
+html[data-theme="dark"] .pill--on{background:rgba(55,214,122,.14);color:#5BE39B}
+html[data-theme="dark"] .pill--off{background:rgba(226,75,75,.16);color:#FF8A8A}
+html[data-theme="dark"] .icon-btn{background:var(--card);color:var(--ink-2);border:1px solid var(--line)}
+html[data-theme="dark"] .btn--ghost{background:var(--card);color:var(--ink-2);border-color:var(--line)}
+html[data-theme="dark"] .btn--ghost:hover{background:var(--card-2)}
+html[data-theme="dark"] .tbl td,html[data-theme="dark"] .tbl th{border-color:var(--line)}
+html[data-theme="dark"] input[type="text"],html[data-theme="dark"] input[type="search"],html[data-theme="dark"] input[type="password"],html[data-theme="dark"] input[type="email"],html[data-theme="dark"] input[type="number"],html[data-theme="dark"] textarea{background:var(--bg-2);color:var(--ink);border-color:var(--line)}
+html[data-theme="dark"] .row:hover{background:var(--card-2)}
+html[data-theme="dark"] .daysep{background:var(--card);border-color:var(--line)}
