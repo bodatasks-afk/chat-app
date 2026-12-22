@@ -570,3 +570,22 @@ html[data-theme="dark"] .side{border-inline-end:0}
 .conv__name,.conv__sub{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .bubble{max-width:100%;overflow-wrap:anywhere;word-break:break-word}
 @media(max-width:719px){.app{grid-template-columns:minmax(0,1fr)}}
+
+/* لوحة الإدارة: توحيد الثيم الكحلي (كانت بتاخد ألوان بنّية من بالِت قديم) */
+html[data-theme="dark"] .admin{background:var(--bg)}
+html[data-theme="dark"] .admin__head{background:var(--card);border-color:var(--line);color:var(--ink)}
+html[data-theme="dark"] .card,
+html[data-theme="dark"] .sheet__panel,
+html[data-theme="dark"] .modal__card{background:var(--card);border-color:var(--line);color:var(--ink)}
+html[data-theme="dark"] .reactbar{background:var(--card-2)}
+html[data-theme="dark"] .folder-chip{background:var(--card);border-color:var(--line)}
+html[data-theme="dark"] .seg{background:var(--bg-2)}
+html[data-theme="dark"] .seg button.is-on{background:var(--card-2);color:var(--ink)}
+html[data-theme="dark"] .uf-pw{background:var(--bg-2);border-color:var(--line)}
+html[data-theme="dark"] .uf-rows>div{border-color:var(--line)}
+html[data-theme="dark"] .member-row{border-color:var(--line)}
+.admin .grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.admin .grid .stat{min-width:0;overflow:hidden}
+.admin .grid .stat b{font-size:19px;display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.admin .grid .stat span{font-size:11.5px;color:var(--muted);display:block;margin-top:2px}
+@media(max-width:719px){.admin .grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
