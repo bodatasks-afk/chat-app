@@ -1,0 +1,128 @@
+/* ============================================================
+   Splash — "liquid drop" (اتجاه ١)
+   الاسم واللون بيتغيروا من لوحة الإدارة عن طريق --splash-brand
+   و data-name / data-brand على العنصر، أو من Splash.show({...})
+   ============================================================ */
+.splash{
+  --splash-brand:#4C7BF3;
+  --splash-brand-hi:color-mix(in srgb, var(--splash-brand) 55%, #ffffff);
+  --splash-brand-lo:var(--splash-brand);
+  position:fixed; inset:0; z-index:9999; overflow:hidden;
+  display:flex; align-items:center; justify-content:center;
+  background:radial-gradient(62% 42% at 50% 43%,#151F3E 0%,#0A1024 48%,#06080F 100%);
+  font-family:'Noto Sans Arabic',system-ui,-apple-system,'Segoe UI',sans-serif;
+  color:#F2F6FF; opacity:1; transition:opacity .26s ease;
+  -webkit-tap-highlight-color:transparent;
+}
+.splash.is-hiding{opacity:0; pointer-events:none}
+
+.splash__stage{position:absolute; left:50%; top:43%; width:0; height:0}
+
+/* هالة الخلفية */
+.splash__glow{
+  position:absolute; left:-235px; top:-235px; width:470px; height:470px; border-radius:50%;
+  background:radial-gradient(circle,color-mix(in srgb,var(--splash-brand) 32%,transparent),transparent 64%);
+  opacity:0; animation:splash-glow .5s ease .05s both;
+}
+/* الموجات عند اصطدام القطرة */
+.splash__ripple{
+  position:absolute; left:-50px; top:-50px; width:100px; height:100px; border-radius:50%;
+  border:2px solid color-mix(in srgb,var(--splash-brand) 45%,#ffffff);
+  opacity:0; animation:splash-ripple .62s ease-out both;
+}
+.splash__ripple:nth-child(1){animation-delay:.48s}
+.splash__ripple:nth-child(2){animation-delay:.58s}
+.splash__ripple:nth-child(3){animation-delay:.70s}
+
+/* حاوية الـgoo: القطرة والبالونة بيندمجوا مع بعض */
+.splash__goo{position:absolute; left:0; top:0; width:0; height:0; filter:url(#splash-goo); animation:splash-float 3.2s ease-in-out .9s infinite}
+
+/* القطرة */
+.splash__drop{
+  position:absolute; left:-33px; top:-33px; width:66px; height:66px; border-radius:50%;
+  background:linear-gradient(150deg,var(--splash-brand-hi),var(--splash-brand-lo));
+  opacity:0; transform:translateY(-46vh);
+  animation:splash-drop .52s cubic-bezier(.45,0,.9,.45) .08s both,
+            splash-drop-out .12s linear .6s both;
+}
+/* البالونة */
+.splash__blob{
+  position:absolute; left:-115px; top:-115px; width:230px; height:230px;
+  border-radius:34%; transform:scale(.22);
+  background:linear-gradient(150deg,var(--splash-brand-hi),var(--splash-brand-lo));
+  animation:splash-blob .62s cubic-bezier(.18,1.42,.36,1) .5s both;
+}
+/* ديل البالونة */
+.splash__tail{
+  position:absolute; right:34px; bottom:-14px; width:70px; height:44px;
+  background:linear-gradient(150deg,var(--splash-brand-hi),var(--splash-brand-lo));
+  clip-path:polygon(0 0,100% 0,100% 100%); transform:scale(0); transform-origin:0 0;
+  animation:splash-tail .3s cubic-bezier(.18,1.6,.36,1) .98s both;
+}
+/* النقط */
+.splash__dots{position:absolute; inset:0; display:flex; align-items:center; justify-content:center; gap:18px}
+.splash__dots i{
+  width:17px; height:17px; border-radius:50%; background:#fff; opacity:0; transform:scale(.5);
+  animation:splash-dot .26s ease both;
+}
+.splash__dots i:nth-child(1){animation-delay:1.00s}
+.splash__dots i:nth-child(2){animation-delay:1.10s}
+.splash__dots i:nth-child(3){animation-delay:1.20s}
+
+/* الاسم والتاجلاين */
+.splash__text{
+  position:absolute; left:0; right:0; top:calc(43% + 150px); text-align:center; padding:0 24px;
+}
+.splash__name{
+  font-size:clamp(34px,9vw,52px); font-weight:700; letter-spacing:1px; line-height:1.15;
+  opacity:0; transform:translateY(18px); animation:splash-up .45s cubic-bezier(.2,.9,.3,1) 1.08s both;
+}
+.splash__tag{
+  margin-top:8px; font-size:clamp(13px,3.4vw,16px); color:#8FA3CE;
+  opacity:0; transform:translateY(12px); animation:splash-up .4s cubic-bezier(.2,.9,.3,1) 1.22s both;
+}
+
+/* شريط التحميل */
+.splash__bar{
+  position:absolute; left:50%; bottom:max(64px,env(safe-area-inset-bottom,64px));
+  transform:translateX(-50%); width:210px; height:4px; border-radius:2px;
+  background:rgba(255,255,255,.10); overflow:hidden;
+}
+.splash__bar i{
+  display:block; height:100%; width:0; border-radius:2px;
+  background:linear-gradient(90deg,var(--splash-brand),color-mix(in srgb,var(--splash-brand) 40%,#ffffff));
+  animation:splash-bar 1.5s cubic-bezier(.3,.8,.3,1) .12s both;
+}
+
+/* ---------- keyframes ---------- */
+@keyframes splash-glow{from{opacity:0}to{opacity:.95}}
+@keyframes splash-ripple{
+  0%{opacity:0;transform:scale(.45)}
+  25%{opacity:.55}
+  100%{opacity:0;transform:scale(2.15)}
+}
+@keyframes splash-drop{
+  0%{opacity:0;transform:translateY(-46vh) scale(1,1.06)}
+  14%{opacity:1}
+  100%{opacity:1;transform:translateY(0) scale(1.14,.9)}
+}
+@keyframes splash-drop-out{from{opacity:1}to{opacity:0}}
+@keyframes splash-blob{
+  0%{transform:scale(.22);border-radius:50%}
+  60%{transform:scale(1.06);border-radius:38%}
+  100%{transform:scale(1);border-radius:34%}
+}
+@keyframes splash-tail{from{transform:scale(0)}to{transform:scale(1)}}
+@keyframes splash-dot{from{opacity:0;transform:scale(.4)}to{opacity:1;transform:scale(1)}}
+@keyframes splash-up{from{opacity:0;transform:translateY(18px)}to{opacity:1;transform:translateY(0)}}
+@keyframes splash-bar{from{width:0}to{width:100%}}
+@keyframes splash-float{0%,100%{transform:translateY(0)}50%{transform:translateY(-7px)}}
+
+/* ---------- تقليل الحركة ---------- */
+@media (prefers-reduced-motion:reduce){
+  .splash *{animation:none !important; opacity:1 !important; transform:none !important}
+  .splash__drop,.splash__ripple{display:none}
+  .splash__blob{border-radius:34%}
+  .splash__tail{transform:scale(1)}
+  .splash__bar i{width:100%}
+}

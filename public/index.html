@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,maximum-scale=1">
+<meta name="theme-color" content="#F4693C">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<title>محادثات</title>
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/icons/icon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/splash.css">
+<link rel="stylesheet" href="/app.css">
+</head>
+<body>
+
+<!-- شاشة الدخول / التسجيل -->
+<section id="auth" class="auth hidden">
+  <div class="auth__card">
+    <div class="auth__brand">
+      <div id="auth-logo" class="brand-badge"></div>
+      <h1 id="auth-name">محادثات</h1>
+      <p id="auth-tag">رسايلك كلها في مكان واحد</p>
+    </div>
+    <div class="auth__tabs">
+      <button class="auth__tab is-on" data-tab="login">تسجيل الدخول</button>
+      <button class="auth__tab" data-tab="register">حساب جديد</button>
+    </div>
+    <form id="auth-form" class="auth__form" autocomplete="on">
+      <label class="field">
+        <span>اسم المستخدم</span>
+        <input id="f-username" name="username" type="text" inputmode="latin" autocomplete="username" placeholder="مثال: boda" required>
+      </label>
+      <label class="field field--reg">
+        <span>الاسم اللي هيظهر للناس</span>
+        <input id="f-name" name="name" type="text" autocomplete="name" placeholder="اسمك">
+      </label>
+      <label class="field">
+        <span>الباسورد</span>
+        <input id="f-password" name="password" type="password" autocomplete="current-password" placeholder="٦ حروف على الأقل" required>
+      </label>
+      <div id="auth-error" class="auth__error"></div>
+      <button type="submit" class="btn btn--brand btn--block" id="auth-submit">دخول</button>
+      <p class="auth__hint">مفيش تحقق ولا كود. اسم وباسورد وخلاص.</p>
+    </form>
+  </div>
+</section>
+
+<!-- التطبيق -->
+<div id="app" class="app hidden">
+  <aside class="side">
+    <header class="side__head">
+      <div class="side__brand">
+        <div id="app-logo" class="brand-badge brand-badge--sm"></div>
+        <div>
+          <div class="side__title" id="app-title">محادثات</div>
+          <div class="side__sub" id="app-sub">متصل</div>
+        </div>
+      </div>
+      <div class="side__actions">
+        <button class="icon-btn" id="btn-search" title="بحث" aria-label="بحث"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.6-3.6"/></svg></button>
+        <button class="icon-btn" id="btn-new" title="محادثة جديدة" aria-label="محادثة جديدة"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></button>
+        <button class="icon-btn" id="btn-menu" title="حسابي" aria-label="حسابي"><span id="me-avatar-mini" class="avatar avatar--xs">?</span></button>
+      </div>
+    </header>
+    <div class="side__search">
+      <input id="side-search" type="search" placeholder="دور على محادثة أو حد…">
+    </div>
+    <div id="chat-list" class="chat-list"></div>
+    <button class="fab" id="fab-new" aria-label="محادثة جديدة"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></button>
+  </aside>
+
+  <main class="main">
+    <div id="empty" class="empty">
+      <div class="empty__art">
+        <svg viewBox="0 0 120 120" width="120" height="120"><defs><linearGradient id="g1" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="var(--brand)"/><stop offset="1" stop-color="color-mix(in srgb, var(--brand) 60%, #ffd9c6)"/></linearGradient></defs><circle cx="60" cy="60" r="52" fill="var(--brand-soft)"/><path d="M60 30c-16 0-28 11-28 25 0 8 4 14 11 19l-3 12 13-6c2 .4 5 .6 7 .6 16 0 28-11 28-25S76 30 60 30z" fill="url(#g1)"/><circle cx="48" cy="55" r="3.4" fill="#fff"/><circle cx="60" cy="55" r="3.4" fill="#fff"/><circle cx="72" cy="55" r="3.4" fill="#fff"/></svg>
+      </div>
+      <h2>ابدأ محادثة</h2>
+      <p>اختار حد من القائمة أو اعمل جروب جديد</p>
+      <button class="btn btn--brand" id="empty-new">محادثة جديدة</button>
+    </div>
+
+    <section id="conv" class="conv hidden">
+      <header class="conv__head">
+        <button class="icon-btn conv__back" id="btn-back" aria-label="رجوع"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5l7 7-7 7"/></svg></button>
+        <div class="conv__person">
+          <div id="conv-character" class="character" aria-hidden="true"></div>
+          <div class="conv__meta">
+            <div class="conv__name" id="conv-name">—</div>
+            <div class="conv__status" id="conv-status">متصل الآن</div>
+          </div>
+        </div>
+        <div class="conv__actions">
+          <button class="icon-btn" id="btn-conv-search" title="بحث في المحادثة"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.6-3.6"/></svg></button>
+          <button class="icon-btn" id="btn-conv-menu" title="خيارات"><svg class="ico" viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="5" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="12" cy="19" r="1.8"/></svg></button>
+        </div>
+      </header>
+      <div id="conv-search-bar" class="conv__searchbar hidden">
+        <input id="conv-search-input" type="search" placeholder="دور في الرسايل…">
+        <button class="icon-btn" id="conv-search-close"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+      </div>
+      <div id="messages" class="messages"></div>
+      <div id="typing" class="typing hidden"><span></span><span></span><span></span></div>
+      <div id="reply-bar" class="replybar hidden">
+        <div class="replybar__body">
+          <div class="replybar__name" id="reply-name"></div>
+          <div class="replybar__text" id="reply-text"></div>
+        </div>
+        <button class="icon-btn" id="reply-cancel"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+      </div>
+      <form id="composer" class="composer">
+        <button type="button" class="composer__plus" id="btn-attach" aria-label="إرفاق"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></button>
+        <input type="file" id="file-input" class="hidden">
+        <input type="file" id="image-input" class="hidden" accept="image/*">
+        <input type="file" id="video-input" class="hidden" accept="video/*">
+        <input type="file" id="audio-input" class="hidden" accept="audio/*">
+        <textarea id="composer-input" rows="1" placeholder="رسالة" enterkeyhint="send"></textarea>
+        <button type="button" class="composer__mic" id="btn-mic" aria-label="تسجيل صوتي"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18.5V21"/></svg></button>
+        <button type="submit" class="composer__send" id="btn-send" aria-label="إرسال"><svg class="ico ico--flip" viewBox="0 0 24 24" fill="currentColor"><path d="M3.4 20.4l17.5-8.4L3.4 3.6 3.3 10l11 2-11 2z"/></svg></button>
+      </form>
+      <div id="attach-menu" class="attach hidden">
+        <button data-pick="image">📷 صورة</button>
+        <button data-pick="video">🎬 فيديو</button>
+        <button data-pick="audio">🎵 صوت</button>
+        <button data-pick="file">📎 ملف</button>
+      </div>
+    </section>
+  </main>
+</div>
+
+<!-- أوراق منبثقة -->
+<div id="sheet" class="sheet hidden"><div class="sheet__panel" id="sheet-panel"></div></div>
+<div id="modal" class="modal hidden"><div class="modal__card" id="modal-card"></div></div>
+<div id="toast" class="toast"></div>
+<div id="rec-bar" class="recbar hidden"><span class="rec-dot"></span><span id="rec-time">0:00</span><button id="rec-stop" class="btn btn--brand btn--sm">إرسال</button><button id="rec-cancel" class="btn btn--ghost btn--sm">إلغاء</button></div>
+
+<div id="app-splash" class="splash" data-name="محادثات" data-tagline="رسايلك كلها في مكان واحد" data-brand="#F4693C"></div>
+
+<script src="/splash.js"></script>
+<script src="/app.js"></script>
+</body>
+</html>
