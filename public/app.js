@@ -265,6 +265,9 @@
       var preview = lm ? (lm.type === 'text' ? lm.body : lm.type === 'image' ? '📷 صورة' : lm.type === 'video' ? '🎬 فيديو' : lm.type === 'audio' ? '🎤 رسالة صوتية' : lm.type === 'poll' ? '📊 استطلاع' : '📎 ملف') : 'ابدأ المحادثة';
       if (lm && lm.sender && c.type === 'group' && lm.type === 'text') preview = lm.sender.name.split(' ')[0] + ': ' + preview;
       if (lm && lm.deleted) preview = 'رسالة محذوفة';
+      if (lm && !lm.deleted && lm.type === 'file') preview = '📎 ' + ((lm.file && lm.file.name) || 'ملف') + (lm.body ? ' — ' + lm.body : '');
+      if (lm && lm.reply && !lm.deleted) preview = '↩ ' + preview;
+      preview = String(preview).replace(/\s+/g, ' ').trim();
       var badge = c.unread ? '<span class="badge' + (c.muted ? ' badge--mute' : '') + '">' + (c.unread > 99 ? '99+' : c.unread) + '</span>' : (c.muted ? '<span class="badge badge--mute">🔕</span>' : '');
       return '<div class="chat-row' + (S.chat && S.chat.id === c.id ? ' is-on' : '') + '" data-chat="' + c.id + '">' +
         avatarHTML({ name: c.title, avatar: c.avatar }) +
