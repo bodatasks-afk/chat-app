@@ -1,11 +1,16 @@
 import 'dart:async';
+import 'dart:ui';
 
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:provider/provider.dart';
 
+import '../media.dart';
 import '../models.dart';
 import '../store.dart';
 import '../theme.dart';
+import 'profile.dart';
 
 class ChatScreen extends StatefulWidget {
   final Chat chat;
@@ -20,6 +25,7 @@ class _ChatScreenState extends State<ChatScreen> {
   final _scroll = ScrollController();
   Timer? _typingTimer;
   bool _sentTyping = false;
+  bool _uploading = false;
 
   @override
   void initState() {
@@ -78,6 +84,87 @@ class _ChatScreenState extends State<ChatScreen> {
     return '${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}';
   }
 
+  Future<void> _attach() async {
+    final choice = await showModalBottomSheet<String>(
+      context: context,
+      backgroundColor: Colors.transparent,
+      builder: (_) => Container(
+        margin: const EdgeInsets.all(12),
+        decoration: glassDecoration(radius: 24),
+        child: SafeArea(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              ListTile(
+                leading: const Icon(Icons.photo_library_outlined, color: kInk),
+                title: const Text('من المعرض', style: TextStyle(color: kInk)),
+                onTap: () => Navigator.pop(context, 'gallery'),
+              ),
+              ListTile(
+                leading: const Icon(Icons.photo_camera_outlined, color: kInk),
+                title: const Text('كاميرا', style: TextStyle(color: kInk)),
+                onTap: () => Navigator.pop(context, 'camera'),
+              ),
+              ListTile(
+                leading: const Icon(Icons.attach_file, color: kInk),
+                title: const Text('ملف', style: TextStyle(color: kInk)),
+                onTap: () => Navigator.pop(context, 'file'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (choice == null) return;
+
+    String? path;
+    String? name;
+    if (choice == 'gallery' || choice == 'camera') {
+      final picked = await ImagePicker().pickImage(
+        source: choice == 'camera' ? ImageSource.camera : ImageSource.gallery,
+        imageQuality: 88,
+      );
+      if (picked == null) return;
+      path = picked.path;
+      name = picked.name;
+    } else {
+      final res = await FilePicker.platform.pickFiles();
+      final f = res?.files.isNotEmpty == true ? res!.files.first : null;
+      if (f == null || f.path == null) return;
+      path = f.path;
+      name = f.name;
+    }
+    if (!mounted) return;
+    await _uploadAndSend(path!, name ?? 'file');
+  }
+
+  Future<void> _uploadAndSend(String path, String name) async {
+    final app = context.read<AppState>();
+    setState(() => _uploading = true);
+    try {
+      final up = await app.api.upload(path, name);
+      final mime = (up['mime'] ?? '').toString();
+      final type = mime.startsWith('image/')
+          ? 'image'
+          : mime.startsWith('video/')
+              ? 'video'
+              : mime.startsWith('audio/')
+                  ? 'audio'
+                  : 'file';
+      await app.sendMedia(
+        type: type,
+        fileUrl: (up['url'] ?? '').toString(),
+        fileName: (up['name'] ?? name).toString(),
+      );
+      if (_scroll.hasClients) _scroll.animateTo(0, duration: const Duration(milliseconds: 200), curve: Curves.easeOut);
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('الرفع فشل: $e')));
+    } finally {
+      if (mounted) setState(() => _uploading = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final app = context.watch<AppState>();
@@ -92,193 +179,286 @@ class _ChatScreenState extends State<ChatScreen> {
             : (isOnline ? 'متصل دلوقتي' : 'مش متصل'));
 
     return Scaffold(
-      appBar: AppBar(
-        titleSpacing: 0,
-        title: Row(
-          children: [
-            CircleAvatar(
-              radius: 18,
-              backgroundColor: kCard,
-              backgroundImage:
-                  chat.avatar != null ? NetworkImage(app.api.mediaUrl(chat.avatar!)) : null,
-              child: chat.avatar == null
-                  ? Text(chat.title.trim().isEmpty ? '?' : chat.title.trim().substring(0, 1),
-                      style: const TextStyle(fontSize: 14))
-                  : null,
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(chat.title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w600)),
-                  Text(subtitle,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 11.5,
-                        color: typingName != null
-                            ? kAccent
-                            : (isOnline ? const Color(0xFF34D399) : Colors.white54),
-                      )),
-                ],
+      body: AuroraBackground(
+        child: SafeArea(
+          bottom: false,
+          child: Column(
+            children: [
+              ClipRect(
+                child: BackdropFilter(
+                  filter: ImageFilter.blur(sigmaX: 22, sigmaY: 22),
+                  child: Container(
+                    padding: const EdgeInsets.fromLTRB(6, 8, 12, 8),
+                    decoration: BoxDecoration(
+                      color: const Color(0x8C0A0E27),
+                      border: Border(bottom: BorderSide(color: Colors.white.withValues(alpha: 0.1))),
+                    ),
+                    child: Row(
+                      children: [
+                        IconButton(
+                          icon: const Icon(Icons.arrow_forward_rounded, color: kInk),
+                          onPressed: () => Navigator.of(context).maybePop(),
+                        ),
+                        GestureDetector(
+                          onTap: () => _openProfile(context, app, chat),
+                          child: Row(
+                            children: [
+                              GradientAvatar(
+                                label: chat.title,
+                                imageUrl: chat.avatar == null ? null : app.api.mediaUrl(chat.avatar!),
+                                size: 38,
+                                seed: chat.id,
+                              ),
+                              const SizedBox(width: 10),
+                              Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Text(
+                                    chat.title,
+                                    style: const TextStyle(
+                                      fontSize: 15.5,
+                                      fontWeight: FontWeight.w700,
+                                      color: Color(0xFFF7F5FF),
+                                    ),
+                                  ),
+                                  Text(
+                                    subtitle,
+                                    style: TextStyle(
+                                      fontSize: 11.5,
+                                      color: typingName != null && typingName.isNotEmpty
+                                          ? const Color(0xFFC4B5FD)
+                                          : (isOnline ? const Color(0xFF34D399) : kMuted),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ),
+                        ),
+                        const Spacer(),
+                      ],
+                    ),
+                  ),
+                ),
               ),
-            ),
-          ],
+              Expanded(
+                child: app.loadingMessages
+                    ? const Center(child: CircularProgressIndicator())
+                    : msgs.isEmpty
+                        ? const Center(child: Text('ابدأ الكلام', style: TextStyle(color: kMuted)))
+                        : ListView.builder(
+                            controller: _scroll,
+                            reverse: true,
+                            padding: const EdgeInsets.fromLTRB(12, 12, 12, 8),
+                            itemCount: msgs.length,
+                            itemBuilder: (context, i) {
+                              final index = msgs.length - 1 - i;
+                              final m = msgs[index];
+                              final mine = app.user != null && m.sender.id == app.user!.id;
+                              return _bubble(context, app, chat, m, mine, index);
+                            },
+                          ),
+              ),
+              ClipRect(
+                child: BackdropFilter(
+                  filter: ImageFilter.blur(sigmaX: 22, sigmaY: 22),
+                  child: Container(
+                    padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
+                    decoration: BoxDecoration(
+                      color: const Color(0x9E0A0E27),
+                      border: Border(top: BorderSide(color: Colors.white.withValues(alpha: 0.1))),
+                    ),
+                    child: SafeArea(
+                      top: false,
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.end,
+                        children: [
+                          GlassIconButton(
+                            icon: Icons.add_rounded,
+                            tooltip: 'إرفاق',
+                            onPressed: _uploading ? null : _attach,
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: TextField(
+                              controller: _text,
+                              minLines: 1,
+                              maxLines: 5,
+                              style: const TextStyle(color: kInk, fontSize: 14.5),
+                              textInputAction: TextInputAction.send,
+                              onChanged: _onChanged,
+                              onSubmitted: (_) => _send(),
+                              decoration: glassInput(hint: 'اكتب رسالة'),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          GestureDetector(
+                            onTap: _uploading ? null : _send,
+                            child: Container(
+                              width: 46,
+                              height: 46,
+                              decoration: BoxDecoration(
+                                borderRadius: BorderRadius.circular(16),
+                                gradient: const LinearGradient(
+                                  begin: Alignment.topLeft,
+                                  end: Alignment.bottomRight,
+                                  colors: kBrandGradient,
+                                  stops: [0, 0.5, 1],
+                                ),
+                                boxShadow: const [
+                                  BoxShadow(color: Color(0x8C6366F1), blurRadius: 28, offset: Offset(0, 12)),
+                                ],
+                              ),
+                              child: _uploading
+                                  ? const Padding(
+                                      padding: EdgeInsets.all(13),
+                                      child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                                    )
+                                  : const Icon(Icons.send_rounded, size: 20, color: Colors.white),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
         ),
-      ),
-      body: Column(
-        children: [
-          Expanded(
-            child: app.loadingMessages
-                ? const Center(child: CircularProgressIndicator())
-                : msgs.isEmpty
-                    ? const Center(
-                        child: Text('ابدأ الكلام', style: TextStyle(color: Colors.white54)))
-                    : ListView.builder(
-                        controller: _scroll,
-                        reverse: true,
-                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                        itemCount: msgs.length,
-                        itemBuilder: (context, i) {
-                          final index = msgs.length - 1 - i;
-                          final m = msgs[index];
-                          final mine = app.user != null && m.sender.id == app.user!.id;
-                          return _bubble(context, app, chat, m, mine);
-                        },
-                      ),
-          ),
-          SafeArea(
-            top: false,
-            child: Container(
-              padding: const EdgeInsets.fromLTRB(10, 6, 10, 8),
-              color: kCard,
-              child: Row(
-                children: [
-                  Expanded(
-                    child: TextField(
-                      controller: _text,
-                      minLines: 1,
-                      maxLines: 5,
-                      textInputAction: TextInputAction.send,
-                      onChanged: _onChanged,
-                      onSubmitted: (_) => _send(),
-                      decoration: const InputDecoration(
-                        hintText: 'اكتب رسالة',
-                        isDense: true,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  SizedBox(
-                    width: 46,
-                    height: 46,
-                    child: FilledButton(
-                      style: FilledButton.styleFrom(
-                        padding: EdgeInsets.zero,
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-                      ),
-                      onPressed: _send,
-                      child: const Icon(Icons.send_rounded, size: 20),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ],
       ),
     );
   }
 
-  Widget _bubble(BuildContext context, AppState app, Chat chat, Message m, bool mine) {
+  void _openProfile(BuildContext context, AppState app, Chat chat) {
+    final target = chat.other ?? (chat.members.length == 1 ? chat.members.first : null);
+    if (target == null) return;
+    Navigator.of(context).push(
+      MaterialPageRoute(builder: (_) => ProfileScreen(user: target)),
+    );
+  }
+
+  Widget _bubble(BuildContext context, AppState app, Chat chat, Message m, bool mine, int index) {
     final showName = !mine && chat.isGroup;
     final align = mine ? CrossAxisAlignment.end : CrossAxisAlignment.start;
+    final radius = BorderRadius.only(
+      topLeft: const Radius.circular(20),
+      topRight: const Radius.circular(20),
+      bottomLeft: Radius.circular(mine ? 20 : 7),
+      bottomRight: Radius.circular(mine ? 7 : 20),
+    );
+
+    Widget content;
+    if (m.type == 'image' && m.file != null) {
+      content = ChatImage(file: m.file!, url: app.api.mediaUrl(m.file!.url));
+    } else if (m.type == 'video' && m.file != null) {
+      content = ChatVideo(url: app.api.mediaUrl(m.file!.url));
+    } else if (m.type == 'audio' && m.file != null) {
+      content = ChatAudio(url: app.api.mediaUrl(m.file!.url));
+    } else if (m.type == 'file' && m.file != null) {
+      content = ChatFileTile(file: m.file!);
+    } else {
+      content = Text(
+        m.deleted ? 'رسالة محذوفة' : (m.body.isNotEmpty ? m.body : m.preview),
+        style: TextStyle(
+          fontSize: 14.5,
+          height: 1.6,
+          color: m.deleted ? Colors.white38 : (mine ? Colors.white : const Color(0xFFF5F2FF)),
+          fontStyle: m.deleted ? FontStyle.italic : FontStyle.normal,
+        ),
+      );
+    }
+
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 3),
+      padding: const EdgeInsets.symmetric(vertical: 4),
       child: Column(
         crossAxisAlignment: align,
         children: [
           if (showName)
             Padding(
-              padding: const EdgeInsets.only(bottom: 2, right: 6, left: 6),
-              child: Text(m.sender.name,
-                  style: const TextStyle(fontSize: 11.5, color: Colors.white54)),
-            ),
-          Container(
-            constraints: BoxConstraints(maxWidth: MediaQuery.of(context).size.width * 0.78),
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-            decoration: BoxDecoration(
-              color: mine ? kMine : kCard,
-              borderRadius: BorderRadius.only(
-                topLeft: const Radius.circular(16),
-                topRight: const Radius.circular(16),
-                bottomLeft: Radius.circular(mine ? 16 : 4),
-                bottomRight: Radius.circular(mine ? 4 : 16),
+              padding: const EdgeInsets.only(bottom: 3, right: 8, left: 8),
+              child: Text(
+                m.sender.name,
+                style: const TextStyle(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w700,
+                  color: Color(0xFFC4B5FD),
+                ),
               ),
             ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                if (m.reply != null)
-                  Container(
-                    margin: const EdgeInsets.only(bottom: 6),
-                    padding: const EdgeInsets.all(6),
-                    decoration: BoxDecoration(
-                      color: Colors.black26,
-                      borderRadius: BorderRadius.circular(8),
-                      border: const Border(right: BorderSide(color: kAccent, width: 3)),
-                    ),
-                    child: Text(
-                      '${m.reply!['senderName'] ?? ''}: ${m.reply!['body'] ?? ''}',
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(fontSize: 12, color: Colors.white70),
-                    ),
-                  ),
-                Text(
-                  m.deleted ? 'رسالة محذوفة' : (m.body.isNotEmpty ? m.body : m.preview),
-                  style: TextStyle(
-                    fontSize: 15,
-                    height: 1.35,
-                    color: m.deleted ? Colors.white38 : Colors.white,
-                    fontStyle: m.deleted ? FontStyle.italic : FontStyle.normal,
-                  ),
+          ConstrainedBox(
+            constraints: BoxConstraints(maxWidth: MediaQuery.of(context).size.width * 0.8),
+            child: Container(
+              padding: const EdgeInsets.fromLTRB(13, 9, 13, 7),
+              decoration: BoxDecoration(
+                borderRadius: radius,
+                gradient: LinearGradient(
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                  colors: mine
+                      ? kBrandGradient
+                      : const [Color(0x26FFFFFF), Color(0x0FFFFFFF)],
+                  stops: mine ? const [0, 0.48, 1] : const [0, 1],
                 ),
-                const SizedBox(height: 3),
-                Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    if (m.editedAt != null)
-                      const Padding(
-                        padding: EdgeInsets.only(left: 4),
-                        child: Text('معدّلة',
-                            style: TextStyle(fontSize: 10, color: Colors.white38)),
+                border: Border.all(
+                  color: mine ? Colors.transparent : Colors.white.withValues(alpha: 0.16),
+                ),
+                boxShadow: mine
+                    ? const [BoxShadow(color: Color(0x804F46E5), blurRadius: 36, offset: Offset(0, 16))]
+                    : const [BoxShadow(color: Color(0x5903061A), blurRadius: 26, offset: Offset(0, 10))],
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  if (m.reply != null)
+                    Container(
+                      margin: const EdgeInsets.only(bottom: 6),
+                      padding: const EdgeInsets.all(6),
+                      decoration: BoxDecoration(
+                        color: Colors.black.withValues(alpha: 0.22),
+                        borderRadius: BorderRadius.circular(10),
                       ),
-                    Text(_time(m.createdAt),
-                        style: const TextStyle(fontSize: 10.5, color: Colors.white38)),
-                    if (mine)
-                      Padding(
-                        padding: const EdgeInsets.only(right: 4),
-                        child: Icon(
-                          m.pending
-                              ? Icons.schedule
-                              : (m.status == 'read'
-                                  ? Icons.done_all
-                                  : (m.status == 'delivered'
-                                      ? Icons.done_all
-                                      : Icons.done)),
-                          size: 14,
-                          color: m.status == 'read' ? kAccent : Colors.white38,
+                      child: Text(
+                        '${m.reply!['senderName'] ?? ''}: ${m.reply!['body'] ?? ''}',
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontSize: 12, color: Colors.white70),
+                      ),
+                    ),
+                  content,
+                  const SizedBox(height: 3),
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (m.editedAt != null)
+                        Padding(
+                          padding: const EdgeInsets.only(left: 4),
+                          child: Text('معدّلة',
+                              style: TextStyle(
+                                  fontSize: 10, color: mine ? Colors.white70 : kMuted)),
                         ),
+                      Text(
+                        _time(m.createdAt),
+                        style: TextStyle(fontSize: 10.5, color: mine ? Colors.white70 : kMuted),
                       ),
-                  ],
-                ),
-              ],
+                      if (mine)
+                        Padding(
+                          padding: const EdgeInsets.only(right: 4),
+                          child: Icon(
+                            m.pending
+                                ? Icons.schedule
+                                : (m.status == 'read' || m.status == 'delivered'
+                                    ? Icons.done_all
+                                    : Icons.done),
+                            size: 14,
+                            color: Colors.white70,
+                          ),
+                        ),
+                    ],
+                  ),
+                ],
+              ),
             ),
           ),
         ],

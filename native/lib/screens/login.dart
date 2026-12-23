@@ -45,72 +45,90 @@ class _LoginScreenState extends State<LoginScreen> {
   Widget build(BuildContext context) {
     final app = context.watch<AppState>();
     return Scaffold(
-      body: SafeArea(
-        child: Center(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.all(24),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Container(
-                  width: 84,
-                  height: 84,
-                  alignment: Alignment.center,
-                  decoration: BoxDecoration(
-                    color: kCard,
-                    borderRadius: BorderRadius.circular(24),
+      body: AuroraBackground(
+        child: SafeArea(
+          child: Center(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.all(20),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 390),
+                child: GlassPanel(
+                  padding: const EdgeInsets.fromLTRB(22, 26, 22, 22),
+                  radius: 26,
+                  blur: 22,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Center(
+                        child: Container(
+                          width: 60,
+                          height: 60,
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(18),
+                            gradient: const LinearGradient(
+                              begin: Alignment.topLeft,
+                              end: Alignment.bottomRight,
+                              colors: kBrandGradient,
+                            ),
+                            boxShadow: const [
+                              BoxShadow(color: Color(0x8C7C5CFF), blurRadius: 26, offset: Offset(0, 10)),
+                            ],
+                          ),
+                          child: const Icon(Icons.forum_rounded, size: 32, color: Colors.white),
+                        ),
+                      ),
+                      const SizedBox(height: 14),
+                      Center(
+                        child: GradientText(
+                          app.appName,
+                          style: const TextStyle(fontSize: 25, fontWeight: FontWeight.w800),
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      const Center(
+                        child: Text(
+                          'سجل دخول بحسابك',
+                          style: TextStyle(color: kMuted, fontSize: 13.5),
+                        ),
+                      ),
+                      const SizedBox(height: 24),
+                      TextField(
+                        controller: _user,
+                        textInputAction: TextInputAction.next,
+                        style: const TextStyle(color: kInk),
+                        autofillHints: const [AutofillHints.username],
+                        decoration: glassInput(hint: 'اسم المستخدم'),
+                      ),
+                      const SizedBox(height: 12),
+                      TextField(
+                        controller: _pass,
+                        obscureText: _hidden,
+                        style: const TextStyle(color: kInk),
+                        autofillHints: const [AutofillHints.password],
+                        onSubmitted: (_) => _submit(),
+                        decoration: glassInput(
+                          hint: 'الباسورد',
+                          suffix: IconButton(
+                            icon: Icon(
+                              _hidden ? Icons.visibility_off : Icons.visibility,
+                              color: const Color(0xFF9A93C4),
+                              size: 20,
+                            ),
+                            onPressed: () => setState(() => _hidden = !_hidden),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 22),
+                      GradientButton(
+                        label: 'دخول',
+                        busy: app.busy,
+                        onPressed: _submit,
+                      ),
+                    ],
                   ),
-                  child: const Icon(Icons.forum_rounded, size: 44, color: kAccent),
                 ),
-                const SizedBox(height: 18),
-                Text(
-                  app.appName,
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(fontSize: 24, fontWeight: FontWeight.bold),
-                ),
-                const SizedBox(height: 6),
-                const Text(
-                  'سجل دخول بحسابك',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(color: Colors.white70),
-                ),
-                const SizedBox(height: 28),
-                TextField(
-                  controller: _user,
-                  textInputAction: TextInputAction.next,
-                  autofillHints: const [AutofillHints.username],
-                  decoration: const InputDecoration(hintText: 'اسم المستخدم'),
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: _pass,
-                  obscureText: _hidden,
-                  autofillHints: const [AutofillHints.password],
-                  onSubmitted: (_) => _submit(),
-                  decoration: InputDecoration(
-                    hintText: 'الباسورد',
-                    suffixIcon: IconButton(
-                      icon: Icon(_hidden ? Icons.visibility_off : Icons.visibility),
-                      onPressed: () => setState(() => _hidden = !_hidden),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 20),
-                SizedBox(
-                  height: 50,
-                  child: FilledButton(
-                    onPressed: app.busy ? null : _submit,
-                    child: app.busy
-                        ? const SizedBox(
-                            width: 22,
-                            height: 22,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          )
-                        : const Text('دخول', style: TextStyle(fontSize: 16)),
-                  ),
-                ),
-              ],
+              ),
             ),
           ),
         ),

@@ -121,6 +121,37 @@ class Api {
     } catch (_) {}
   }
 
+  Future<Map<String, dynamic>> upload(String filePath, String filename) async {
+    final req = http.MultipartRequest('POST', _uri('/api/upload'));
+    if (token != null && token!.isNotEmpty) {
+      req.headers['Authorization'] = 'Bearer $token';
+    }
+    req.files.add(await http.MultipartFile.fromPath('file', filePath, filename: filename));
+    final streamed = await req.send().timeout(const Duration(minutes: 3));
+    final res = await http.Response.fromStream(streamed);
+    return _decode(res);
+  }
+
+  Future<Chat> openDirect(int userId) async {
+    final d = await post('/api/chats', {
+      'type': 'direct',
+      'memberIds': [userId],
+    });
+    return Chat.fromJson(Map<String, dynamic>.from(d['chat'] as Map));
+  }
+
+  Future<AppUser> updateProfile({String? name, String? bio, String? avatar}) async {
+    final d = await post('/api/me', {
+      if (name != null) 'name': name,
+      if (bio != null) 'bio': bio,
+      if (avatar != null) 'avatar': avatar,
+    });
+    return AppUser.fromJson(Map<String, dynamic>.from(d['user'] as Map));
+  }
+
+  Future<void> changePassword(String oldPassword, String newPassword) =>
+      post('/api/me/password', {'oldPassword': oldPassword, 'newPassword': newPassword});
+
   String mediaUrl(String path) {
     if (path.startsWith('http')) return path;
     final t = Uri.encodeComponent(token ?? '');

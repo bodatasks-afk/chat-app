@@ -208,6 +208,47 @@ class AppState extends ChangeNotifier {
     }
   }
 
+  Future<void> sendMedia({
+    required String type,
+    required String fileUrl,
+    required String fileName,
+  }) async {
+    final chat = activeChat;
+    if (chat == null) return;
+    final me = user;
+    final optimistic = Message(
+      id: -DateTime.now().millisecondsSinceEpoch,
+      chatId: chat.id,
+      type: type,
+      body: '',
+      sender: me ?? AppUser(id: 0, username: '', name: ''),
+      createdAt: DateTime.now().millisecondsSinceEpoch,
+      file: MessageFile(url: fileUrl, name: fileName),
+      pending: true,
+    );
+    messages = [...messages, optimistic];
+    notifyListeners();
+    try {
+      final saved = await api.send(
+        chat.id,
+        type: type,
+        fileUrl: fileUrl,
+        fileName: fileName,
+      );
+      final idx = messages.indexWhere((m) => m.id == optimistic.id);
+      if (idx >= 0) {
+        messages = [...messages]..[idx] = saved;
+      }
+      _touchChat(chat.id, saved);
+    } catch (e) {
+      messages = messages.where((m) => m.id != optimistic.id).toList();
+      error = e.toString();
+      rethrow;
+    } finally {
+      notifyListeners();
+    }
+  }
+
   void sendTyping(bool isTyping) {
     final chat = activeChat;
     if (chat == null) return;

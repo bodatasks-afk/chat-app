@@ -5,9 +5,17 @@ import '../models.dart';
 import '../store.dart';
 import '../theme.dart';
 import 'chat.dart';
+import 'profile.dart';
 
-class ChatsScreen extends StatelessWidget {
+class ChatsScreen extends StatefulWidget {
   const ChatsScreen({super.key});
+
+  @override
+  State<ChatsScreen> createState() => _ChatsScreenState();
+}
+
+class _ChatsScreenState extends State<ChatsScreen> {
+  String _q = '';
 
   String _time(int ms) {
     if (ms <= 0) return '';
@@ -21,136 +29,208 @@ class ChatsScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final app = context.watch<AppState>();
+    final chats = _q.trim().isEmpty
+        ? app.chats
+        : app.chats.where((c) => c.title.toLowerCase().contains(_q.trim().toLowerCase())).toList();
+
     return Scaffold(
-      appBar: AppBar(
-        title: Text(app.appName, style: const TextStyle(fontWeight: FontWeight.bold)),
-        actions: [
-          IconButton(
-            tooltip: 'تحديث',
-            icon: const Icon(Icons.refresh),
-            onPressed: app.loadChats,
-          ),
-          IconButton(
-            tooltip: 'خروج',
-            icon: const Icon(Icons.logout),
-            onPressed: () => app.logout(),
-          ),
-        ],
-      ),
-      body: RefreshIndicator(
-        onRefresh: app.loadChats,
-        child: app.chats.isEmpty
-            ? ListView(
-                children: [
-                  SizedBox(height: MediaQuery.of(context).size.height * 0.25),
-                  Center(
-                    child: app.loadingChats
-                        ? const CircularProgressIndicator()
-                        : const Text('مفيش محادثات لسه', style: TextStyle(color: Colors.white70)),
-                  ),
-                ],
-              )
-            : ListView.separated(
-                itemCount: app.chats.length,
-                separatorBuilder: (_, __) => const Divider(height: 1, color: Color(0xFF232A55)),
-                itemBuilder: (context, i) => _row(context, app, app.chats[i]),
+      body: AuroraBackground(
+        child: SafeArea(
+          bottom: false,
+          child: Column(
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 16, 16, 10),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          GradientText(
+                            app.appName,
+                            style: const TextStyle(
+                              fontSize: 26,
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: -0.6,
+                            ),
+                          ),
+                          Text(
+                            app.user == null ? '' : '@${app.user!.username}',
+                            style: const TextStyle(fontSize: 11.5, color: kMuted),
+                          ),
+                        ],
+                      ),
+                    ),
+                    GlassIconButton(
+                      icon: Icons.refresh_rounded,
+                      tooltip: 'تحديث',
+                      onPressed: app.loadChats,
+                    ),
+                    const SizedBox(width: 8),
+                    GestureDetector(
+                      onTap: () => Navigator.of(context).push(
+                        MaterialPageRoute(builder: (_) => ProfileScreen(user: app.user!)),
+                      ),
+                      child: GradientAvatar(
+                        label: app.user?.name ?? '',
+                        imageUrl: app.user?.avatar == null ? null : app.api.mediaUrl(app.user!.avatar!),
+                        size: 40,
+                        seed: 0,
+                      ),
+                    ),
+                  ],
+                ),
               ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                child: TextField(
+                  style: const TextStyle(color: kInk, fontSize: 14),
+                  onChanged: (v) => setState(() => _q = v),
+                  decoration: glassInput(
+                    hint: 'ابحث في المحادثات',
+                    suffix: const Icon(Icons.search, size: 20, color: Color(0xFF9A93C4)),
+                  ),
+                ),
+              ),
+              Expanded(
+                child: RefreshIndicator(
+                  onRefresh: app.loadChats,
+                  child: chats.isEmpty
+                      ? ListView(
+                          children: [
+                            SizedBox(height: MediaQuery.of(context).size.height * 0.22),
+                            Center(
+                              child: app.loadingChats
+                                  ? const CircularProgressIndicator()
+                                  : const Text('مفيش محادثات لسه',
+                                      style: TextStyle(color: kMuted)),
+                            ),
+                          ],
+                        )
+                      : ListView.separated(
+                          padding: const EdgeInsets.fromLTRB(12, 0, 12, 20),
+                          itemCount: chats.length,
+                          separatorBuilder: (_, __) => const SizedBox(height: 10),
+                          itemBuilder: (context, i) => _row(context, app, chats[i], i),
+                        ),
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }
 
-  Widget _row(BuildContext context, AppState app, Chat c) {
+  Widget _row(BuildContext context, AppState app, Chat c, int index) {
     final last = c.lastMessage;
     final isOnline = c.other != null && app.online.contains(c.other!.id);
     final preview = last == null ? 'ابدأ المحادثة' : last.preview;
-    final prefix = last != null && c.isGroup && last.type == 'text' && last.sender.id != (app.user?.id ?? 0)
+    final prefix = last != null &&
+            c.isGroup &&
+            last.type == 'text' &&
+            last.sender.id != (app.user?.id ?? 0)
         ? '${last.sender.name.split(' ').first}: '
         : '';
-    return ListTile(
-      onTap: () {
-        Navigator.of(context).push(
-          MaterialPageRoute(builder: (_) => ChatScreen(chat: c)),
-        );
-      },
-      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-      leading: Stack(
-        children: [
-          CircleAvatar(
-            radius: 26,
-            backgroundColor: kCard,
-            backgroundImage: c.avatar != null ? NetworkImage(app.api.mediaUrl(c.avatar!)) : null,
-            child: c.avatar == null
-                ? Text(
-                    c.title.trim().isEmpty ? '?' : c.title.trim().substring(0, 1),
-                    style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
-                  )
-                : null,
+
+    return Container(
+      decoration: glassDecoration(),
+      child: Material(
+        color: Colors.transparent,
+        borderRadius: BorderRadius.circular(kRadius),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(kRadius),
+          onTap: () {
+            Navigator.of(context).push(
+              MaterialPageRoute(builder: (_) => ChatScreen(chat: c)),
+            );
+          },
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+            child: Row(
+              children: [
+                Stack(
+                  children: [
+                    GradientAvatar(
+                      label: c.title,
+                      imageUrl: c.avatar == null ? null : app.api.mediaUrl(c.avatar!),
+                      size: 48,
+                      seed: index,
+                    ),
+                    if (isOnline)
+                      Positioned(
+                        bottom: 1,
+                        left: 1,
+                        child: Container(
+                          width: 13,
+                          height: 13,
+                          decoration: BoxDecoration(
+                            color: const Color(0xFF34D399),
+                            shape: BoxShape.circle,
+                            border: Border.all(color: const Color(0xFF0A0E27), width: 2),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              c.title,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w600,
+                                fontSize: 14.5,
+                                color: Color(0xFFF7F5FF),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Text(
+                            _time(last?.createdAt ?? c.updatedAt),
+                            style: const TextStyle(fontSize: 11, color: kMuted),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 3),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              '$prefix$preview',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 12.5,
+                                color: c.unread > 0 ? kInk : kMuted,
+                              ),
+                            ),
+                          ),
+                          if (c.muted)
+                            const Padding(
+                              padding: EdgeInsets.only(left: 4),
+                              child: Icon(Icons.volume_off, size: 15, color: kMuted),
+                            ),
+                          if (c.unread > 0) ...[
+                            const SizedBox(width: 6),
+                            UnreadBadge(count: c.unread),
+                          ],
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
           ),
-          if (isOnline)
-            Positioned(
-              bottom: 1,
-              left: 1,
-              child: Container(
-                width: 13,
-                height: 13,
-                decoration: BoxDecoration(
-                  color: const Color(0xFF34D399),
-                  shape: BoxShape.circle,
-                  border: Border.all(color: kInk, width: 2),
-                ),
-              ),
-            ),
-        ],
-      ),
-      title: Row(
-        children: [
-          Expanded(
-            child: Text(
-              c.title,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 15.5),
-            ),
-          ),
-          Text(_time(last?.createdAt ?? c.updatedAt),
-              style: const TextStyle(fontSize: 11.5, color: Colors.white54)),
-        ],
-      ),
-      subtitle: Padding(
-        padding: const EdgeInsets.only(top: 3),
-        child: Row(
-          children: [
-            Expanded(
-              child: Text(
-                '$prefix$preview',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontSize: 13,
-                  color: c.unread > 0 ? Colors.white : Colors.white60,
-                ),
-              ),
-            ),
-            if (c.muted) const Padding(
-              padding: EdgeInsets.only(left: 4),
-              child: Icon(Icons.volume_off, size: 15, color: Colors.white38),
-            ),
-            if (c.unread > 0)
-              Container(
-                margin: const EdgeInsets.only(left: 6),
-                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                constraints: const BoxConstraints(minWidth: 20),
-                decoration: BoxDecoration(
-                  color: kAccent,
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: Text(
-                  c.unread > 99 ? '99+' : '${c.unread}',
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold),
-                ),
-              ),
-          ],
         ),
       ),
     );
