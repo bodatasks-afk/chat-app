@@ -113,14 +113,14 @@
           </div>
         </div>
         <div class="conv__actions">
-          <button class="icon-btn" id="btn-conv-search" title="بحث في المحادثة"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.6-3.6"/></svg></button>
-          <button class="icon-btn" id="btn-conv-menu" title="خيارات"><svg class="ico" viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="5" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="12" cy="19" r="1.8"/></svg></button>
+          <button class="icon-btn" id="btn-conv-search" title="بحث في المحادثة" aria-label="بحث في المحادثة"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.6-3.6"/></svg></button>
+          <button class="icon-btn" id="btn-conv-menu" title="خيارات" aria-label="خيارات المحادثة"><svg class="ico" viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="5" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="12" cy="19" r="1.8"/></svg></button>
         </div>
       </header>
       <div id="pinbar" class="pinbar hidden"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" style="color:var(--brand);flex:none"><path d="M12 17v5"/><path d="M9 3h6l-1 6 3 3v2H7v-2l3-3-1-6z"/></svg><span id="pin-text"></span></div>
       <div id="conv-search-bar" class="conv__searchbar hidden">
         <input id="conv-search-input" type="search" placeholder="دور في الرسايل…">
-        <button class="icon-btn" id="conv-search-close"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+        <button class="icon-btn" id="conv-search-close" aria-label="إغلاق البحث"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
       </div>
       <div id="messages" class="messages"></div>
       <div id="typing" class="typing hidden"><span></span><span></span><span></span></div>
@@ -129,7 +129,7 @@
           <div class="replybar__name" id="reply-name"></div>
           <div class="replybar__text" id="reply-text"></div>
         </div>
-        <button class="icon-btn" id="reply-cancel"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+        <button class="icon-btn" id="reply-cancel" aria-label="إلغاء الرد"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
       </div>
       <form id="composer" class="composer">
         <button type="button" class="composer__plus" id="btn-attach" aria-label="إرفاق"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></button>

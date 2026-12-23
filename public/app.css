@@ -964,3 +964,10 @@ html[data-skin="d"][data-theme="light"] .pill--role{background:linear-gradient(1
 .sk--l1{height:11px;width:55%}
 .sk--l2{height:9px;width:80%;margin-top:6px}
 @keyframes sk{0%{background-position:200% 0}100%{background-position:-200% 0}}
+
+/* ---- ديسكتوب: توازن أفضل للشاشات الكبيرة ---- */
+@media (min-width:900px){
+  .empty__art{max-width:150px;height:auto;margin:0 auto}
+  .side{max-width:420px}
+  .conv__head{padding-inline:18px}
+}

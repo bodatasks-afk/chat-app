@@ -49,6 +49,7 @@
   function timeStr(ts) {
     var d = new Date(ts);
     try {
+      if (S.lang === 'en') return d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', hour12: true });
       return d.toLocaleTimeString('ar-EG', { hour: 'numeric', minute: '2-digit', hour12: true });
     } catch (e) {
       var h = d.getHours(), m = d.getMinutes();
@@ -1162,7 +1163,9 @@
           '<button data-n="none" class="' + (S.chat.notify === 'none' ? 'is-on' : '') + '">مكتوم</button>' +
         '</div></div>' +
       '<button class="row" id="cm-archive">' + (S.chat.archived ? '📤 إلغاء الأرشفة' : '🗄 أرشفة المحادثة') + '</button>' +
-      '<button class="row" id="cm-disappear">⏳ رسائل تختفي: ' + (S.chat.disappear ? Math.round(S.chat.disappear / 60) + ' دقيقة' : 'مقفولة') + '</button>' +
+      '<button class="row" id="cm-disappear">⏳ ' + (S.lang === 'en'
+        ? 'Disappearing messages: ' + (S.chat.disappear ? Math.round(S.chat.disappear / 60) + ' min' : 'off')
+        : 'رسائل تختفي: ' + (S.chat.disappear ? Math.round(S.chat.disappear / 60) + ' دقيقة' : 'مقفولة')) + '</button>' +
       '<button class="row" id="cm-export">⬇️ تصدير المحادثة</button>' +
       '<button class="row" id="cm-channels">📣 القنوات العامة</button>' +
       '<button class="row" id="cm-poll">📊 استطلاع رأي</button>' +
@@ -1271,7 +1274,7 @@
       document.body.appendChild(el);
     }
     el.innerHTML =
-      '<div class="admin__head"><button class="icon-btn" id="ad-close">✕</button><h2>لوحة الإدارة</h2></div>' +
+      '<div class="admin__head"><button class="icon-btn" id="ad-close" aria-label="زر">✕</button><h2>لوحة الإدارة</h2></div>' +
       '<div class="admin__body">' +
         '<div class="admin__tabs">' +
           '<button class="admin__tab" data-t="stats">إحصائيات</button>' +
@@ -2112,7 +2115,19 @@
     'تشغيل الإشعارات': 'Enable notifications', 'نبذة': 'Bio', 'الاسم': 'Name', 'تغيير الصورة': 'Change photo',
     'أصوات الإشعارات': 'Notification sounds', 'المظهر': 'Theme', 'نهاري': 'Light', 'ليلي': 'Dark', 'تلقائي': 'Auto',
     'مشغول': 'Busy', 'بعيد': 'Away', 'قفل التطبيق برقم سري': 'App lock', 'القنوات العامة': 'Public channels',
-    'المفضلة': 'Favorites', 'الأرشيف': 'Archive', 'مغادرة الجروب': 'Leave group', 'لينك الدعوة': 'Invite link'
+    'المفضلة': 'Favorites', 'الأرشيف': 'Archive', 'مغادرة الجروب': 'Leave group', 'لينك الدعوة': 'Invite link',
+    'يفتح زي أي تطبيق، من غير شريط عنوان.': 'Opens like an app, with no address bar.',
+    '⭐ ضيف للمفضلة': '⭐ Add to favorites', '⭐ إزالة من المفضلة': '⭐ Remove from favorites',
+    '📌 الرسائل المثبتة': '📌 Pinned messages', '🔍 بحث في المحادثة': '🔍 Search in chat',
+    '🗄 أرشفة المحادثة': '🗄 Archive chat', '📤 إلغاء الأرشفة': '📤 Unarchive',
+    '⬇️ تصدير المحادثة': '⬇️ Export chat', '📣 القنوات العامة': '📣 Public channels',
+    '📊 استطلاع رأي': '📊 Create poll', '⏰ جدولة رسالة': '⏰ Schedule message',
+    '🚫 حظر المستخدم': '🚫 Block user', '⚠️ الإبلاغ عن مشكلة': '⚠️ Report a problem',
+    'إضافة أعضاء': 'Add members', 'إعدادات المحادثة': 'Chat settings',
+    'رسائل تختفي: مقفولة': 'Disappearing messages: off',
+    'مقفولة': 'Off', 'دقيقة': 'min', 'د': 's', 'ساعة': 'h',
+    'رسائل تختفي': 'Disappearing messages',
+    'الرسايل الجديدة بتتمسح بعد المدة دي.': 'New messages are removed after this time.'
   };
   function applyLang() {
     var html = document.documentElement;

@@ -432,7 +432,7 @@ function rateLimit(key, max, windowMs) {
 app.post('/api/register', (req, res) => {
   if (getSetting('registrationOpen') !== '1') return res.status(403).json({ error: 'التسجيل مقفول حالياً' });
   const ip = req.ip || 'x';
-  if (!rateLimit('reg:' + ip, 20, 60 * 60 * 1000)) return res.status(429).json({ error: 'محاولات كتير، جرب بعد شوية' });
+  if (!rateLimit('reg:' + ip, Number(process.env.REG_LIMIT) || 20, 60 * 60 * 1000)) return res.status(429).json({ error: 'محاولات كتير، جرب بعد شوية' });
   const username = clampStr(req.body.username, 32).trim().toLowerCase();
   const name = clampStr(req.body.name, 40).trim() || username;
   const pass = String(req.body.password || '');
@@ -463,7 +463,7 @@ function issueToken(userId) {
 app.post('/api/login', (req, res) => {
   const username = clampStr(req.body.username, 32).trim().toLowerCase();
   const pass = String(req.body.password || '');
-  if (!rateLimit('login:' + (req.ip || 'x'), 30, 15 * 60 * 1000)) return res.status(429).json({ error: 'محاولات دخول كتير، جرب بعد ربع ساعة' });
+  if (!rateLimit('login:' + (req.ip || 'x'), Number(process.env.LOGIN_LIMIT) || 30, 15 * 60 * 1000)) return res.status(429).json({ error: 'محاولات دخول كتير، جرب بعد ربع ساعة' });
   if (username && !rateLimit('loginuser:' + username, 10, 15 * 60 * 1000)) return res.status(429).json({ error: 'محاولات دخول كتير على الحساب ده، جرب بعد ربع ساعة' });
   const u = getUserByName(username);
   if (!u || !bcrypt.compareSync(pass, u.pass)) return res.status(401).json({ error: 'اسم المستخدم أو الباسورد غلط' });
