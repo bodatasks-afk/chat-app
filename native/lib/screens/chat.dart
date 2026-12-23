@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:provider/provider.dart';
 
+import '../games.dart';
 import '../media.dart';
 import '../models.dart';
 import '../store.dart';
@@ -238,6 +239,34 @@ class _ChatScreenState extends State<ChatScreen> {
                           ),
                         ),
                         const Spacer(),
+                        PopupMenuButton<String>(
+                          icon: const Icon(Icons.sports_esports_outlined, color: kInk),
+                          color: const Color(0xFF141833),
+                          onSelected: (kind) async {
+                            try {
+                              final g = await app.startGame(kind);
+                              final id = (g['id'] as num).toInt();
+                              if (!context.mounted) return;
+                              await Navigator.of(context).push(
+                                MaterialPageRoute(builder: (_) => GameScreen(gameId: id)),
+                              );
+                            } catch (e) {
+                              if (!context.mounted) return;
+                              ScaffoldMessenger.of(context)
+                                  .showSnackBar(SnackBar(content: Text('$e')));
+                            }
+                          },
+                          itemBuilder: (_) => const [
+                            PopupMenuItem(
+                              value: 'xo',
+                              child: Text('تيك تاك تو', style: TextStyle(color: kInk)),
+                            ),
+                            PopupMenuItem(
+                              value: 'categories',
+                              child: Text('ستوب', style: TextStyle(color: kInk)),
+                            ),
+                          ],
+                        ),
                       ],
                     ),
                   ),
@@ -440,6 +469,11 @@ class _ChatScreenState extends State<ChatScreen> {
       content = ChatAudio(url: app.api.mediaUrl(m.file!.url));
     } else if (m.type == 'file' && m.file != null) {
       content = ChatFileTile(file: m.file!);
+    } else if (m.type == 'game') {
+      final gid = int.tryParse(m.body.trim());
+      content = gid == null
+          ? const Text('لعبة')
+          : GameCard(gameId: gid, mine: mine);
     } else {
       content = Text(
         m.deleted ? 'رسالة محذوفة' : (m.body.isNotEmpty ? m.body : m.preview),

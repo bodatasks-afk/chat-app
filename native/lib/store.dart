@@ -30,6 +30,8 @@ class AppState extends ChangeNotifier {
 
   Message? replyTo;
 
+  final Map<int, Map<String, dynamic>> games = <int, Map<String, dynamic>>{};
+
   Set<int> online = <int>{};
   Map<int, String> typing = <int, String>{};
 
@@ -223,6 +225,40 @@ class AppState extends ChangeNotifier {
     }
   }
 
+  Future<Map<String, dynamic>> loadGame(int id) async {
+    final d = await api.get('/api/games/$id');
+    final g = Map<String, dynamic>.from(d['game'] as Map);
+    games[id] = g;
+    notifyListeners();
+    return g;
+  }
+
+  Future<Map<String, dynamic>> joinGame(int id) async {
+    final d = await api.post('/api/games/$id/join');
+    final g = Map<String, dynamic>.from(d['game'] as Map);
+    games[id] = g;
+    notifyListeners();
+    return g;
+  }
+
+  Future<Map<String, dynamic>> gameMove(int id, Map<String, dynamic> body) async {
+    final d = await api.post('/api/games/$id/move', body);
+    final g = Map<String, dynamic>.from(d['game'] as Map);
+    games[id] = g;
+    notifyListeners();
+    return g;
+  }
+
+  Future<Map<String, dynamic>> startGame(String kind) async {
+    final chat = activeChat;
+    if (chat == null) throw Exception('مفيش محادثة');
+    final d = await api.post('/api/chats/${chat.id}/games', {'kind': kind});
+    final g = Map<String, dynamic>.from(d['game'] as Map);
+    games[(g['id'] as num).toInt()] = g;
+    notifyListeners();
+    return g;
+  }
+
   Future<void> sendMedia({
     required String type,
     required String fileUrl,
@@ -339,6 +375,17 @@ class AppState extends ChangeNotifier {
           }
           if (activeChat?.id == msg.chatId) _touchChat(msg.chatId, msg);
           notifyListeners();
+        }
+        break;
+      case 'game':
+        final g = e['game'];
+        if (g is Map) {
+          final gm = Map<String, dynamic>.from(g);
+          final id = (gm['id'] as num?)?.toInt();
+          if (id != null) {
+            games[id] = gm;
+            notifyListeners();
+          }
         }
         break;
       case 'chat-new':
