@@ -688,7 +688,7 @@ app.post('/api/chats', requireAuth, (req, res) => {
     emitTo([other], { type: 'chat-new', chat: chatForUser(chatId, other) });
     return res.json({ chat });
   }
-  const title = clampStr(req.body.title, 60).trim() || 'جروب جديد';
+  const title = clampStr(req.body.title || req.body.name, 60).trim() || 'جروب جديد';
   const t = nowMs();
   const r = db.prepare('INSERT INTO chats(type,title,created_by,created_at,updated_at) VALUES(?,?,?,?,?)')
     .run('group', title, req.user.id, t, t);

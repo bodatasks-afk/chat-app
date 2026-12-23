@@ -1153,6 +1153,7 @@
     if (!S.chat) return;
     var isGroup = S.chat.type === 'group';
     openSheet('<h3>' + esc(S.chat.title) + '</h3>' +
+      '<button class="row" id="cm-settings">⚙️ إعدادات المحادثة</button>' +
       '<button class="row" id="cm-fav">' + (S.chat.favorite ? '⭐ إزالة من المفضلة' : '⭐ ضيف للمفضلة') + '</button>' +
       '<button class="row" id="cm-pins">📌 الرسائل المثبتة</button>' +
       '<button class="row" id="cm-search">🔍 بحث في المحادثة</button>' +
@@ -1174,6 +1175,7 @@
       '<button class="row" id="cm-report">⚠️ الإبلاغ عن مشكلة</button>' +
       '<div class="sep"></div>' +
       (isGroup ? '<button class="row row--danger" id="cm-leave">🚪 مغادرة الجروب</button>' : ''));
+    $('#cm-settings').onclick = function () { closeSheet(); chatSettingsSheet(); };
     $('#cm-fav').onclick = function () {
       api('/api/chats/' + S.chat.id + '/favorite', { body: { favorite: !S.chat.favorite } }).then(function (r) {
         S.chat = r.chat; updateChat(r.chat); closeSheet();
@@ -1200,20 +1202,7 @@
     $('#cm-poll').onclick = function () { closeSheet(); pollSheet(); };
     $('#cm-export').onclick = function () { closeSheet(); exportChat(); };
     $('#cm-channels').onclick = function () { closeSheet(); channelsSheet(); };
-    $('#cm-disappear').onclick = function () {
-      var opts = [0, 60, 300, 3600, 86400];
-      openModal('<h3>رسائل تختفي</h3><p style="font-size:13px;color:var(--muted)">الرسايل الجديدة بتتمسح بعد المدة دي.</p>' +
-        '<div class="seg" id="ds-seg">' + opts.map(function (o) {
-          return '<button data-d="' + o + '" class="' + (S.chat.disappear === o ? 'is-on' : '') + '">' + (o === 0 ? 'مقفولة' : o < 3600 ? (o / 60) + ' د' : o < 86400 ? (o / 3600) + ' س' : 'يوم') + '</button>';
-        }).join('') + '</div>');
-      $$('#ds-seg button').forEach(function (b) {
-        b.onclick = function () {
-          api('/api/chats/' + S.chat.id + '/disappear', { body: { seconds: Number(b.getAttribute('data-d')) } }).then(function (r) {
-            S.chat = r.chat; updateChat(r.chat); closeModal(); toast('اتحفظ');
-          });
-        };
-      });
-    };
+    $('#cm-disappear').onclick = function () { disappearModal(); };
     $('#cm-schedule').onclick = function () { closeSheet(); scheduleSheet(); };
     $('#cm-report').onclick = function () { closeSheet(); reportSheet(); };
     if (isGroup) {
@@ -1871,6 +1860,83 @@
   }
 
   /* ---------- أعضاء الجروب ---------- */
+
+  function disappearModal() {
+      var opts = [0, 60, 300, 3600, 86400];
+      openModal('<h3>رسائل تختفي</h3><p style="font-size:13px;color:var(--muted)">الرسايل الجديدة بتتمسح بعد المدة دي.</p>' +
+        '<div class="seg" id="ds-seg">' + opts.map(function (o) {
+          return '<button data-d="' + o + '" class="' + (S.chat.disappear === o ? 'is-on' : '') + '">' + (o === 0 ? 'مقفولة' : o < 3600 ? (o / 60) + ' د' : o < 86400 ? (o / 3600) + ' س' : 'يوم') + '</button>';
+        }).join('') + '</div>');
+      $$('#ds-seg button').forEach(function (b) {
+        b.onclick = function () {
+          api('/api/chats/' + S.chat.id + '/disappear', { body: { seconds: Number(b.getAttribute('data-d')) } }).then(function (r) {
+            S.chat = r.chat; updateChat(r.chat); closeModal(); toast('اتحفظ');
+          });
+        };
+      });
+  }
+
+
+  /* ---------- إعدادات المحادثة (شاشة موحّدة) ---------- */
+  function chatSettingsSheet() {
+    var c = S.chat;
+    if (!c) return;
+    var isGroup = c.type === 'group';
+    var me = (c.members || []).find(function (m) { return m.id === S.me.id; }) || {};
+    var canManage = isGroup && (me.member_role === 'owner' || me.member_role === 'admin' || S.me.role === 'admin');
+    var levels = [['all', 'الكل'], ['mentions', 'الإشارات'], ['none', 'مقفولة']];
+    var dis = c.disappear ? (c.disappear < 3600 ? (c.disappear / 60) + ' دقيقة' : c.disappear < 86400 ? (c.disappear / 3600) + ' ساعة' : 'يوم') : 'مقفولة';
+    openSheet('<h3>إعدادات المحادثة</h3>' +
+      '<div class="cs-head">' + avatarHTML({ name: c.title, avatar: c.avatar }, 'avatar') +
+        '<div style="flex:1;min-width:0"><div class="cs-title">' + esc(c.title) + '</div>' +
+        '<div class="cs-sub">' + (isGroup ? (c.members || []).length + ' عضو' : (c.other ? '@' + esc(c.other.username) : '')) + '</div></div></div>' +
+      '<div class="switch switch--stack"><span>الإشعارات</span><div class="seg" id="cs-notify">' +
+        levels.map(function (l) { return '<button data-lv="' + l[0] + '"' + ((c.notify || 'all') === l[0] ? ' class="is-on"' : '') + '>' + l[1] + '</button>'; }).join('') +
+      '</div></div>' +
+      '<div class="switch"><span>كتم المحادثة</span><div class="sw' + (c.muted ? ' is-on' : '') + '" id="cs-mute"></div></div>' +
+      '<div class="switch"><span>في المفضلة</span><div class="sw' + (c.favorite ? ' is-on' : '') + '" id="cs-fav"></div></div>' +
+      '<div class="switch"><span>أرشفة المحادثة</span><div class="sw' + (c.archived ? ' is-on' : '') + '" id="cs-arch"></div></div>' +
+      '<button class="row" id="cs-disappear">رسائل تختفي: ' + dis + '</button>' +
+      (isGroup ? '<button class="row" id="cs-members">الأعضاء والإدارة</button>' : '') +
+      (canManage ? '<button class="row" id="cs-info">تعديل بيانات الجروب</button>' : '') +
+      '<button class="row" id="cs-export">تصدير المحادثة</button>' +
+      (isGroup ? '<button class="row row--danger" id="cs-leave">🚪 مغادرة الجروب</button>'
+               : '<button class="row row--danger" id="cs-block">🚫 ' + (S.chatBlocked ? 'إلغاء الحظر' : 'حظر المستخدم') + '</button>'));
+    var save = function (r) { S.chat = r.chat; updateChat(r.chat); loadChats(); };
+    $$('#cs-notify button').forEach(function (b) {
+      b.onclick = function () {
+        api('/api/chats/' + c.id + '/notify', { body: { level: b.getAttribute('data-lv') } }).then(function (r) { save(r); closeSheet(); toast('اتحفظ'); });
+      };
+    });
+    $('#cs-mute').onclick = function () {
+      var next = !c.muted;
+      api('/api/chats/' + c.id + '/mute', { body: { muted: next } }).then(function (r) { save(r); this.classList.toggle('is-on', next); toast(next ? 'المحادثة اتكتمت' : 'الكتم اتلغى'); }.bind(this));
+    };
+    $('#cs-fav').onclick = function () {
+      var next = !c.favorite;
+      api('/api/chats/' + c.id + '/favorite', { body: { favorite: next } }).then(function (r) { save(r); this.classList.toggle('is-on', next); toast(next ? 'اتضافت للمفضلة' : 'اتشالت من المفضلة'); }.bind(this));
+    };
+    $('#cs-arch').onclick = function () {
+      var next = !c.archived;
+      api('/api/chats/' + c.id + '/archive', { body: { archived: next } }).then(function (r) { save(r); closeSheet(); toast(next ? 'اتأرشفت' : 'خرجت من الأرشيف'); });
+    };
+    $('#cs-disappear').onclick = function () { closeSheet(); disappearModal(); };
+    if ($('#cs-members')) $('#cs-members').onclick = function () { closeSheet(); membersSheet(); };
+    if ($('#cs-info')) $('#cs-info').onclick = function () { closeSheet(); membersSheet(); };
+    $('#cs-export').onclick = function () { closeSheet(); exportChat(); };
+    if ($('#cs-leave')) $('#cs-leave').onclick = function () {
+      api('/api/chats/' + c.id + '/leave', { body: {} }).then(function () {
+        closeSheet(); S.chat = null; $('#conv').classList.add('hidden'); $('#empty').classList.remove('hidden');
+        $('#app').classList.remove('has-conv'); loadChats();
+      });
+    };
+    if ($('#cs-block')) $('#cs-block').onclick = function () {
+      api('/api/users/' + (c.other ? c.other.id : 0) + '/block', { body: { blocked: !S.chatBlocked } }).then(function () {
+        S.chatBlocked = !S.chatBlocked; closeSheet(); toast(S.chatBlocked ? 'المستخدم اتحظر' : 'الحظر اتلغى');
+      });
+    };
+  }
+
   function membersSheet() {
     var me = (S.chat.members || []).find(function (m) { return m.id === S.me.id; });
     var canManage = me && (me.member_role === 'owner' || me.member_role === 'admin' || S.me.role === 'admin');
@@ -2117,6 +2183,10 @@
     'مشغول': 'Busy', 'بعيد': 'Away', 'قفل التطبيق برقم سري': 'App lock', 'القنوات العامة': 'Public channels',
     'المفضلة': 'Favorites', 'الأرشيف': 'Archive', 'مغادرة الجروب': 'Leave group', 'لينك الدعوة': 'Invite link',
     'يفتح زي أي تطبيق، من غير شريط عنوان.': 'Opens like an app, with no address bar.',
+    '⚙️ إعدادات المحادثة': '⚙️ Chat settings', 'إعدادات المحادثة': 'Chat settings',
+    'الإشارات': 'Mentions', 'في المفضلة': 'In favorites', 'أرشفة المحادثة': 'Archive chat',
+    '👥 الأعضاء والإدارة': '👥 Members & admin', '✏️ تعديل بيانات الجروب': '✏️ Edit group info',
+    '🚪 مغادرة الجروب': '🚪 Leave group', 'عضو': 'members',
     '⭐ ضيف للمفضلة': '⭐ Add to favorites', '⭐ إزالة من المفضلة': '⭐ Remove from favorites',
     '📌 الرسائل المثبتة': '📌 Pinned messages', '🔍 بحث في المحادثة': '🔍 Search in chat',
     '🗄 أرشفة المحادثة': '🗄 Archive chat', '📤 إلغاء الأرشفة': '📤 Unarchive',

@@ -971,3 +971,10 @@ html[data-skin="d"][data-theme="light"] .pill--role{background:linear-gradient(1
   .side{max-width:420px}
   .conv__head{padding-inline:18px}
 }
+
+/* ---- إعدادات المحادثة ---- */
+.cs-head{display:flex;gap:12px;align-items:center;padding:6px 2px 14px;border-bottom:1px solid var(--line);margin-bottom:6px}
+.cs-title{font-size:15.5px;font-weight:700}
+.cs-sub{font-size:12px;color:var(--muted);margin-top:2px}
+html[data-skin="d"] .cs-head{border-color:rgba(255,255,255,.10)}
+html[data-skin="d"][data-theme="light"] .cs-head{border-color:rgba(124,92,255,.12)}
