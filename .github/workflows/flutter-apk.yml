@@ -31,7 +31,9 @@ jobs:
 
       - name: Prepare android platform
         working-directory: native
-        run: bash tool/prepare_android.sh
+        run: |
+          set -o pipefail
+          bash tool/prepare_android.sh 2>&1 | tee -a /tmp/build.log
 
       - name: Decode google-services.json
         env:
