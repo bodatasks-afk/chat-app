@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -5,6 +7,7 @@ import '../models.dart';
 import '../store.dart';
 import '../theme.dart';
 import 'chat.dart';
+import 'settings.dart';
 import 'profile.dart';
 
 class ChatsScreen extends StatefulWidget {
@@ -16,6 +19,43 @@ class ChatsScreen extends StatefulWidget {
 
 class _ChatsScreenState extends State<ChatsScreen> {
   String _q = '';
+  StreamSubscription<Message>? _sub;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final app = context.read<AppState>();
+      _sub = app.incoming.listen((m) {
+        if (!mounted) return;
+        final chat = app.chats.where((c) => c.id == m.chatId).toList();
+        final title = chat.isEmpty ? m.sender.name : chat.first.title;
+        if (chat.isNotEmpty && chat.first.muted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            duration: const Duration(seconds: 3),
+            content: Text('$title: ${m.preview}',
+                maxLines: 1, overflow: TextOverflow.ellipsis),
+            action: SnackBarAction(
+              label: 'افتح',
+              onPressed: () {
+                if (chat.isEmpty) return;
+                Navigator.of(context).push(
+                  MaterialPageRoute(builder: (_) => ChatScreen(chat: chat.first)),
+                );
+              },
+            ),
+          ),
+        );
+      });
+    });
+  }
+
+  @override
+  void dispose() {
+    _sub?.cancel();
+    super.dispose();
+  }
 
   String _time(int ms) {
     if (ms <= 0) return '';
@@ -63,6 +103,14 @@ class _ChatsScreenState extends State<ChatsScreen> {
                         ],
                       ),
                     ),
+                    GlassIconButton(
+                      icon: Icons.settings_outlined,
+                      tooltip: 'الإعدادات',
+                      onPressed: () => Navigator.of(context).push(
+                        MaterialPageRoute(builder: (_) => const SettingsScreen()),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
                     GlassIconButton(
                       icon: Icons.refresh_rounded,
                       tooltip: 'تحديث',

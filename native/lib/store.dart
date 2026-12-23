@@ -32,6 +32,9 @@ class AppState extends ChangeNotifier {
 
   final Map<int, Map<String, dynamic>> games = <int, Map<String, dynamic>>{};
 
+  final StreamController<Message> _incoming = StreamController<Message>.broadcast();
+  Stream<Message> get incoming => _incoming.stream;
+
   Set<int> online = <int>{};
   Map<int, String> typing = <int, String>{};
 
@@ -430,6 +433,7 @@ class AppState extends ChangeNotifier {
       typing.remove(msg.chatId);
       if (!mine) unawaited(api.markRead(msg.chatId));
     } else if (!mine) {
+      _incoming.add(msg);
       final idx = chats.indexWhere((c) => c.id == msg.chatId);
       if (idx >= 0) {
         final c = chats[idx];
@@ -457,6 +461,7 @@ class AppState extends ChangeNotifier {
 
   @override
   void dispose() {
+    _incoming.close();
     _sub?.cancel();
     socket.close();
     super.dispose();
