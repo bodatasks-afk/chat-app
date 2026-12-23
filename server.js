@@ -1139,6 +1139,32 @@ app.post('/api/admin/cloudinary', requireAuth, requireAdmin, async (req, res) =>
   const after = db.prepare('SELECT COUNT(*) c FROM messages WHERE file_public_id IS NOT NULL').get().c;
   res.json({ cloud: CLD.cloud, total, doneBefore: done, doneAfter: after, pendingBefore: pending.length, results: out });
 });
+/* read-only: chat avatars and whether the file behind each one actually exists */
+app.get('/api/admin/chat-avatars', requireAuth, requireAdmin, async (req, res) => {
+  const rows = db.prepare("SELECT id, type, title, avatar FROM chats WHERE avatar IS NOT NULL AND avatar != '' ORDER BY id").all();
+  const out = [];
+  for (const c of rows) {
+    const name = String(c.avatar).split('?')[0].split('/').pop();
+    let exists = false;
+    let where = 'missing';
+    const cu = db.prepare('SELECT public_id, resource_type FROM uploads WHERE name = ?').get(name);
+    if (cu && cu.public_id && cloudReady()) {
+      try {
+        const ext = (path.extname(name) || '').toLowerCase().slice(1).replace(/[^.a-z0-9]/g, '');
+        const r = await fetch(cloudDeliveryUrl(cu.public_id, ext, cu.resource_type), { method: 'HEAD' });
+        if (r.ok) { exists = true; where = 'cloudinary'; }
+      } catch (e) {}
+    }
+    if (!exists) {
+      try { const buf = await blobGet('media/' + name); if (buf && buf.length) { exists = true; where = 'postgres blob'; } } catch (e) {}
+    }
+    if (!exists) {
+      try { if (fs.existsSync(path.join(UPLOAD_DIR, name))) { exists = true; where = 'disk'; } } catch (e) {}
+    }
+    out.push({ id: c.id, type: c.type, title: c.title || '', avatar: c.avatar, exists, where });
+  }
+  res.json({ chats: out.length, checked: out });
+});
 app.get('/api/admin/stats', requireAuth, requireAdmin, (req, res) => {
   const day = 24 * 60 * 60 * 1000;
   const t = nowMs();
