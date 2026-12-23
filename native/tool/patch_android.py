@@ -31,9 +31,10 @@ def patch_gradle():
             '        }'
         )
         src = src.replace('minSdk = flutter.minSdkVersion', 'minSdk = 23')
-        if 'signingConfig = signingConfigs.getByName("debug")' not in src:
+        if 'signingConfig = signingConfigs.getByName("debug")' in src:
+            src = src.replace('signingConfig = signingConfigs.getByName("debug")', block)
+        elif 'signingConfigs.create("release")' not in src:
             fail('KTS signing line not found in build.gradle.kts')
-        src = src.replace('signingConfig = signingConfigs.getByName("debug")', block)
     elif os.path.exists(groovy):
         path = groovy
         src = open(groovy, encoding='utf-8').read()
@@ -47,9 +48,10 @@ def patch_gradle():
             '        }'
         )
         src = src.replace('minSdkVersion flutter.minSdkVersion', 'minSdkVersion 23')
-        if 'signingConfig signingConfigs.debug' not in src:
+        if 'signingConfig signingConfigs.debug' in src:
+            src = src.replace('signingConfig signingConfigs.debug', block)
+        elif 'signingConfigs.create("release")' not in src:
             fail('Groovy signing line not found in build.gradle')
-        src = src.replace('signingConfig signingConfigs.debug', block)
     else:
         fail('no app build.gradle(.kts) found')
     open(path, 'w', encoding='utf-8').write(src)
