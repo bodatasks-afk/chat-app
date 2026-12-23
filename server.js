@@ -812,6 +812,7 @@ function notifyUser(uid, chatId, msg, chat) {
   db.prepare('INSERT INTO notifications(user_id,kind,title,body,chat_id,created_at) VALUES(?,?,?,?,?,?)')
     .run(uid, 'message', title, clampStr(body, 160), chatId, nowMs());
   pushTo(uid, { title, body, chatId });
+  pushFcm(uid, { title, body, chatId });
 }
 
 app.post('/api/messages/:id/delete', requireAuth, (req, res) => {
@@ -1028,6 +1029,46 @@ app.post('/api/push/subscribe', requireAuth, (req, res) => {
     .run(req.user.id, sub.endpoint, sub.keys.p256dh, sub.keys.auth, nowMs());
   res.json({ ok: true });
 });
+
+/* ---------- إشعارات أندرويد (FCM) ---------- */
+let fcm = null;
+try {
+  const admin = require('firebase-admin');
+  const raw = process.env.FIREBASE_SERVICE_ACCOUNT;
+  if (raw) {
+    const creds = JSON.parse(Buffer.from(raw, 'base64').toString('utf8'));
+    admin.initializeApp({ credential: admin.credential.cert(creds) });
+    fcm = admin.messaging();
+    console.log('[fcm] ready');
+  } else {
+    console.log('[fcm] no FIREBASE_SERVICE_ACCOUNT, android push off');
+  }
+} catch (e) {
+  console.warn('[fcm] disabled:', e.message);
+}
+
+async function pushFcm(userId, payload) {
+  if (!fcm) return;
+  let rows = [];
+  try {
+    rows = db.prepare('SELECT token FROM push_devices WHERE user_id = ?').all(userId);
+  } catch (e) { return; }
+  for (const r of rows) {
+    try {
+      await fcm.send({
+        token: r.token,
+        notification: { title: payload.title, body: payload.body },
+        data: { chatId: String(payload.chatId || '') },
+        android: { priority: 'high', notification: { channelId: 'messages' } },
+      });
+    } catch (e) {
+      const code = e && e.code ? e.code : '';
+      if (code === 'messaging/registration-token-not-registered' || code === 'messaging/invalid-argument') {
+        try { db.prepare('DELETE FROM push_devices WHERE token = ?').run(r.token); } catch (e2) {}
+      }
+    }
+  }
+}
 
 function pushTo(userId, payload) {
   if (!webpush) return;
