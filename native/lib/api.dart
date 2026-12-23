@@ -56,6 +56,32 @@ class Api {
     return _decode(r);
   }
 
+  Future<Message> _msgFrom(Map<String, dynamic> d) =>
+      Message.fromJson(Map<String, dynamic>.from(d['message'] as Map));
+
+  Future<Message> reactMessage(int id, String emoji) async =>
+      _msgFrom(await post('/api/messages/$id/react', {'emoji': emoji}));
+
+  Future<Message> editMessage(int id, String body) async =>
+      _msgFrom(await post('/api/messages/$id/edit', {'body': body}));
+
+  Future<Message> pinMessage(int id, bool pinned) async =>
+      _msgFrom(await post('/api/messages/$id/pin', {'pinned': pinned}));
+
+  Future<Message> deleteMessage(int id) async =>
+      _msgFrom(await post('/api/messages/$id/delete', {}));
+
+  Future<int> forwardMessage(int id, List<int> chatIds) async {
+    final d = await post('/api/messages/$id/forward', {'chatIds': chatIds});
+    return (d['forwarded'] as num?)?.toInt() ?? 0;
+  }
+
+  Future<void> archiveChat(int id, bool archived) =>
+      post('/api/chats/$id/archive', {'archived': archived});
+
+  Future<void> favoriteChat(int id, bool fav) =>
+      post('/api/chats/$id/favorite', {'favorite': fav});
+
   Future<Map<String, dynamic>> config() => get('/api/config');
 
   Future<Map<String, dynamic>> login(String username, String password) =>

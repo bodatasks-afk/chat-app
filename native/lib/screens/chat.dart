@@ -3,6 +3,7 @@ import 'dart:ui';
 
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:provider/provider.dart';
 
@@ -27,6 +28,7 @@ class _ChatScreenState extends State<ChatScreen> {
   Timer? _typingTimer;
   bool _sentTyping = false;
   bool _uploading = false;
+  final Set<int> _forwardSel = <int>{};
 
   @override
   void initState() {
@@ -297,7 +299,10 @@ class _ChatScreenState extends State<ChatScreen> {
                                   app.setReply(m);
                                   return false;
                                 },
-                                child: _bubble(context, app, chat, m, mine, index),
+                                child: GestureDetector(
+                                  onLongPress: () => _showActions(context, app, m, mine),
+                                  child: _bubble(context, app, chat, m, mine, index),
+                                ),
                               );
                             },
                           ),
@@ -372,6 +377,161 @@ class _ChatScreenState extends State<ChatScreen> {
         ),
       ),
     );
+  }
+
+
+  static const _quickEmoji = ['❤️', '👍', '😂', '😮', '😢', '🙏'];
+
+  Future<void> _showActions(BuildContext context, AppState app, Message m, bool mine) async {
+    if (m.pending) return;
+    final chosen = await showModalBottomSheet<String>(
+      context: context,
+      backgroundColor: pal.light ? Colors.white : const Color(0xFF151A34),
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
+      ),
+      builder: (ctx) {
+        Widget item(String id, IconData icon, String label, {Color? color}) => ListTile(
+              dense: true,
+              leading: Icon(icon, size: 20, color: color ?? kInk),
+              title: Text(label, style: TextStyle(color: color ?? kInk, fontSize: 14)),
+              onTap: () => Navigator.pop(ctx, id),
+            );
+        return SafeArea(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 10),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                  children: _quickEmoji
+                      .map((e) => InkWell(
+                            borderRadius: BorderRadius.circular(20),
+                            onTap: () => Navigator.pop(ctx, 'react:$e'),
+                            child: Padding(
+                              padding: const EdgeInsets.all(6),
+                              child: Text(e, style: const TextStyle(fontSize: 24)),
+                            ),
+                          ))
+                      .toList(),
+                ),
+              ),
+              const Divider(height: 1),
+              item('reply', Icons.reply_rounded, 'رد'),
+              if (!m.deleted && m.type == 'text' && m.body.isNotEmpty)
+                item('copy', Icons.copy_rounded, 'نسخ'),
+              if (!m.deleted) item('forward', Icons.forward_rounded, 'تحويل'),
+              if (mine && !m.deleted && m.type == 'text')
+                item('edit', Icons.edit_rounded, 'تعديل'),
+              item(m.pinned ? 'unpin' : 'pin', Icons.push_pin_outlined,
+                  m.pinned ? 'إلغاء التثبيت' : 'تثبيت'),
+              if (mine || !m.deleted)
+                item('delete', Icons.delete_outline_rounded, 'حذف',
+                    color: const Color(0xFFFB7185)),
+            ],
+          ),
+        );
+      },
+    );
+    if (chosen == null) return;
+    try {
+      if (chosen.startsWith('react:')) {
+        await app.react(m.id, chosen.substring(6));
+      } else if (chosen == 'reply') {
+        app.setReply(m);
+      } else if (chosen == 'copy') {
+        await Clipboard.setData(ClipboardData(text: m.body));
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('اتنسخت')));
+        }
+      } else if (chosen == 'forward') {
+        await _forwardDialog(app, m);
+      } else if (chosen == 'edit') {
+        await _editDialog(app, m);
+      } else if (chosen == 'pin') {
+        await app.pinMessage(m.id, true);
+      } else if (chosen == 'unpin') {
+        await app.pinMessage(m.id, false);
+      } else if (chosen == 'delete') {
+        final ok = await showDialog<bool>(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            title: const Text('حذف الرسالة؟'),
+            content: const Text('هتتشال من عند كل الأعضاء.'),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('إلغاء')),
+              TextButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('حذف')),
+            ],
+          ),
+        );
+        if (ok == true) await app.deleteMessage(m.id);
+      }
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
+    }
+  }
+
+  Future<void> _editDialog(AppState app, Message m) async {
+    final ctrl = TextEditingController(text: m.body);
+    final text = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('تعديل الرسالة'),
+        content: TextField(controller: ctrl, maxLines: 4, autofocus: true),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('إلغاء')),
+          TextButton(onPressed: () => Navigator.pop(ctx, ctrl.text), child: const Text('حفظ')),
+        ],
+      ),
+    );
+    final v = (text ?? '').trim();
+    if (v.isNotEmpty && v != m.body) await app.editMessage(m.id, v);
+  }
+
+  Future<void> _forwardDialog(AppState app, Message m) async {
+    final picks = await showModalBottomSheet<List<int>>(
+      context: context,
+      backgroundColor: pal.light ? Colors.white : const Color(0xFF151A34),
+      builder: (ctx) => SafeArea(
+        child: ListView(
+          shrinkWrap: true,
+          children: app.chats
+              .map((c) => CheckboxListTile(
+                    value: _forwardSel.contains(c.id),
+                    onChanged: (v) {
+                      if (v == true) {
+                        _forwardSel.add(c.id);
+                      } else {
+                        _forwardSel.remove(c.id);
+                      }
+                      (ctx as Element).markNeedsBuild();
+                    },
+                    title: Text(c.title, style: TextStyle(color: kInk)),
+                    secondary: GradientAvatar(label: c.title, size: 34, seed: c.id),
+                    controlAffinity: ListTileControlAffinity.trailing,
+                  ))
+              .toList()
+            ..add(
+              Padding(
+                padding: const EdgeInsets.all(12),
+                child: FilledButton(
+                  onPressed: () => Navigator.pop(ctx, _forwardSel.toList()),
+                  child: const Text('تحويل'),
+                ),
+              ),
+            ),
+        ),
+      ),
+    );
+    if (picks != null && picks.isNotEmpty) {
+      final n = await app.forwardMessage(m.id, picks);
+      _forwardSel.clear();
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('اتحوّلت لـ$n محادثة')));
+      }
+    }
   }
 
   Widget _swipeBackground(Alignment align) {
@@ -586,6 +746,26 @@ class _ChatScreenState extends State<ChatScreen> {
               ),
             ),
           ),
+          if (m.reactions.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 3, right: 6, left: 6),
+              child: Wrap(
+                spacing: 4,
+                children: m.reactions
+                    .map((r) => Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                          decoration: BoxDecoration(
+                            color: (r['me'] == true ? pal.brand : Colors.black).withValues(alpha: 0.12),
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          child: Text(
+                            '${r['emoji'] ?? ''} ${r['count'] ?? 1}',
+                            style: TextStyle(fontSize: 11, color: kInk),
+                          ),
+                        ))
+                    .toList(),
+              ),
+            ),
         ],
       ),
     );

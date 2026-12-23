@@ -387,6 +387,43 @@ class AppState extends ChangeNotifier {
     }
   }
 
+  /// يستبدل رسالة في القائمة بنسختها الجديدة (بعد تعديل/رياكشن/حذف/تثبيت).
+  void _replaceMessage(Message msg) {
+    final idx = messages.indexWhere((m) => m.id == msg.id);
+    if (idx < 0) return;
+    messages = [...messages]..[idx] = msg;
+    notifyListeners();
+  }
+
+  Future<void> react(int messageId, String emoji) async {
+    _replaceMessage(await api.reactMessage(messageId, emoji));
+  }
+
+  Future<void> editMessage(int messageId, String body) async {
+    _replaceMessage(await api.editMessage(messageId, body));
+  }
+
+  Future<void> pinMessage(int messageId, bool pinned) async {
+    _replaceMessage(await api.pinMessage(messageId, pinned));
+  }
+
+  Future<void> deleteMessage(int messageId) async {
+    _replaceMessage(await api.deleteMessage(messageId));
+  }
+
+  Future<int> forwardMessage(int messageId, List<int> chatIds) =>
+      api.forwardMessage(messageId, chatIds);
+
+  Future<void> archiveChat(int chatId, bool archived) async {
+    await api.archiveChat(chatId, archived);
+    await loadChats();
+  }
+
+  Future<void> favoriteChat(int chatId, bool fav) async {
+    await api.favoriteChat(chatId, fav);
+    await loadChats();
+  }
+
   void refresh() => notifyListeners();
 
   void sendTyping(bool isTyping) {

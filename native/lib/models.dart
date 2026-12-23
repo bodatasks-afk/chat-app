@@ -62,6 +62,9 @@ class Message {
   final Map<String, dynamic>? reply;
   final bool pending;
   final String? clientId;
+  final List<Map<String, dynamic>> reactions;
+  final bool pinned;
+  final bool forwarded;
 
   Message({
     required this.id,
@@ -77,6 +80,9 @@ class Message {
     this.reply,
     this.pending = false,
     this.clientId,
+    this.reactions = const [],
+    this.pinned = false,
+    this.forwarded = false,
   });
 
   factory Message.fromJson(Map<String, dynamic> j) {
@@ -95,6 +101,12 @@ class Message {
       editedAt: (j['editedAt'] as num?)?.toInt(),
       reply: j['reply'] is Map ? Map<String, dynamic>.from(j['reply'] as Map) : null,
       clientId: j['clientId'] as String?,
+      reactions: (j['reactions'] as List?)
+              ?.map((e) => Map<String, dynamic>.from(e as Map))
+              .toList() ??
+          const [],
+      pinned: j['pinned'] == true,
+      forwarded: j['forwarded'] == true,
     );
   }
 
