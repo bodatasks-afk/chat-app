@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../store.dart';
+import 'notifications.dart';
+import 'profile.dart';
 import '../theme.dart';
 
 class SettingsScreen extends StatelessWidget {
@@ -50,11 +52,24 @@ class SettingsScreen extends StatelessWidget {
                             leading: Icon(Icons.person_outline, color: kInk),
                             title: Text('بروفايلي', style: TextStyle(color: kInk)),
                             trailing: Icon(Icons.chevron_left, color: kMuted),
-                            onTap: () async {
+                            onTap: () {
                               final me = app.user;
                               if (me == null) return;
-                              Navigator.of(context).pop();
+                              Navigator.of(context).push(
+                                MaterialPageRoute(builder: (_) => ProfileScreen(user: me)),
+                              );
                             },
+                          ),
+                          Divider(height: 1, color: Colors.white.withValues(alpha: 0.08)),
+                          ListTile(
+                            leading: Icon(Icons.notifications_none_rounded, color: kInk),
+                            title: Text('الإشعارات', style: TextStyle(color: kInk)),
+                            subtitle: Text('كل التنبيهات اللي وصلتك',
+                                style: TextStyle(color: kMuted, fontSize: 12)),
+                            trailing: Icon(Icons.chevron_left, color: kMuted),
+                            onTap: () => Navigator.of(context).push(
+                              MaterialPageRoute(builder: (_) => const NotificationsScreen()),
+                            ),
                           ),
                           Divider(height: 1, color: Colors.white.withValues(alpha: 0.08)),
                           ListTile(
