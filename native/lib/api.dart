@@ -109,10 +109,12 @@ class Api {
     String? fileUrl,
     String? fileName,
     int? replyTo,
+    String? clientId,
   }) async {
     final d = await post('/api/chats/$chatId/messages', {
       'type': type,
       'body': body,
+      if (clientId != null) 'clientId': clientId,
       if (fileUrl != null) 'fileUrl': fileUrl,
       if (fileName != null) 'fileName': fileName,
       if (replyTo != null) 'replyTo': replyTo,

@@ -260,6 +260,8 @@ function migrate() {
   add("CREATE TABLE IF NOT EXISTS push_devices(token TEXT PRIMARY KEY, user_id INTEGER, platform TEXT, created_at INTEGER)");
   add("ALTER TABLE messages ADD COLUMN expire_at INTEGER");
   add("ALTER TABLE chats ADD COLUMN disappear INTEGER DEFAULT 0");
+  add("ALTER TABLE messages ADD COLUMN client_id TEXT");
+  add("CREATE INDEX IF NOT EXISTS idx_messages_client ON messages(chat_id, sender_id, client_id)");
   add("ALTER TABLE chats ADD COLUMN is_public INTEGER DEFAULT 0");
   add("ALTER TABLE messages ADD COLUMN forwarded INTEGER DEFAULT 0");
   add("ALTER TABLE chats ADD COLUMN handle TEXT");
@@ -646,6 +648,7 @@ function messageOut(row) {
   return {
     forwarded,
     id: row.id,
+    clientId: row.client_id || null,
     chatId: row.chat_id,
     status,
     editedAt: row.edited_at || null,
@@ -774,12 +777,17 @@ app.post('/api/chats/:id/messages', requireAuth, (req, res) => {
     const rm = db.prepare('SELECT chat_id FROM messages WHERE id = ?').get(replyTo);
     if (!rm || rm.chat_id !== chatId) replyTo = null; /* ممنوع تردّ على رسالة من محادثة تانية */
   }
+  const clientId = clampStr(req.body.clientId, 80).trim() || null;
+  if (clientId) {
+    const dup = db.prepare('SELECT * FROM messages WHERE chat_id = ? AND sender_id = ? AND client_id = ?').get(chatId, req.user.id, clientId);
+    if (dup) return res.json({ message: messageOut(dup), duplicate: true });
+  }
   const t = nowMs();
   const expireAt = chat.disappear > 0 ? t + chat.disappear * 1000 : null;
-  const r = db.prepare(`INSERT INTO messages(chat_id,sender_id,type,body,file_url,file_name,file_size,mime,reply_to,created_at,expire_at)
-    VALUES(?,?,?,?,?,?,?,?,?,?,?)`)
+  const r = db.prepare(`INSERT INTO messages(chat_id,sender_id,type,body,file_url,file_name,file_size,mime,reply_to,created_at,expire_at,client_id)
+    VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`)
     .run(chatId, req.user.id, type, body, fileUrl, clampStr(req.body.fileName, 200) || null,
-      Number(req.body.fileSize) || null, clampStr(req.body.mime, 100) || null, replyTo, t, expireAt);
+      Number(req.body.fileSize) || null, clampStr(req.body.mime, 100) || null, replyTo, t, expireAt, clientId);
   db.prepare('UPDATE chats SET updated_at = ? WHERE id = ?').run(t, chatId);
   db.prepare('UPDATE chat_members SET last_read_at = ? WHERE chat_id = ? AND user_id = ?').run(t, chatId, req.user.id);
   if (fileUrl) {

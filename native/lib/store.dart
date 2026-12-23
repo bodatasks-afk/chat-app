@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -257,15 +258,34 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
+  String _newClientId() =>
+      'n-${DateTime.now().microsecondsSinceEpoch}-${Random().nextInt(1 << 32).toRadixString(36)}';
+
+  /// يدمج الرسالة المحفوظة مع نسختها المتفائلة بدون أي تكرار،
+  /// مهما وصل ترتيب الرد: من الـHTTP أو من الـsocket.
+  void _reconcile(int tempId, Message saved) {
+    final next = messages.where((m) => m.id != tempId).toList();
+    final existing = next.indexWhere(
+        (m) => m.id == saved.id || (saved.clientId != null && m.clientId == saved.clientId));
+    if (existing >= 0) {
+      next[existing] = saved;
+    } else {
+      next.add(saved);
+    }
+    messages = next;
+  }
+
   Future<void> sendText(String text) async {
     final chat = activeChat;
     final body = text.trim();
     if (chat == null || body.isEmpty) return;
     final replyId = replyTo?.id;
     final tempId = -DateTime.now().millisecondsSinceEpoch;
+    final clientId = _newClientId();
     final me = user;
     final optimistic = Message(
       id: tempId,
+      clientId: clientId,
       chatId: chat.id,
       type: 'text',
       body: body,
@@ -276,13 +296,8 @@ class AppState extends ChangeNotifier {
     messages = [...messages, optimistic];
     notifyListeners();
     try {
-      final saved = await api.send(chat.id, body: body, replyTo: replyId);
-      final idx = messages.indexWhere((m) => m.id == tempId);
-      if (idx >= 0) {
-        messages = [...messages]..[idx] = saved;
-      } else if (!messages.any((m) => m.id == saved.id)) {
-        messages = [...messages, saved];
-      }
+      final saved = await api.send(chat.id, body: body, replyTo: replyId, clientId: clientId);
+      _reconcile(tempId, saved);
       _touchChat(chat.id, saved);
       replyTo = null;
     } catch (e) {
@@ -335,8 +350,11 @@ class AppState extends ChangeNotifier {
     final chat = activeChat;
     if (chat == null) return;
     final me = user;
+    final tempId = -DateTime.now().millisecondsSinceEpoch;
+    final clientId = _newClientId();
     final optimistic = Message(
-      id: -DateTime.now().millisecondsSinceEpoch,
+      id: tempId,
+      clientId: clientId,
       chatId: chat.id,
       type: type,
       body: '',
@@ -355,15 +373,13 @@ class AppState extends ChangeNotifier {
         fileUrl: fileUrl,
         fileName: fileName,
         replyTo: replyId,
+        clientId: clientId,
       );
-      final idx = messages.indexWhere((m) => m.id == optimistic.id);
-      if (idx >= 0) {
-        messages = [...messages]..[idx] = saved;
-      }
+      _reconcile(tempId, saved);
       _touchChat(chat.id, saved);
       replyTo = null;
     } catch (e) {
-      messages = messages.where((m) => m.id != optimistic.id).toList();
+      messages = messages.where((m) => m.id != tempId).toList();
       error = e.toString();
       rethrow;
     } finally {
@@ -492,7 +508,12 @@ class AppState extends ChangeNotifier {
     final msg = Message.fromJson(Map<String, dynamic>.from(m));
     final mine = user != null && msg.sender.id == user!.id;
     if (activeChat != null && activeChat!.id == msg.chatId) {
-      if (!messages.any((x) => x.id == msg.id)) {
+      final pendingIdx = msg.clientId == null
+          ? -1
+          : messages.indexWhere((x) => x.pending && x.clientId == msg.clientId);
+      if (pendingIdx >= 0) {
+        messages = [...messages]..[pendingIdx] = msg;
+      } else if (!messages.any((x) => x.id == msg.id)) {
         messages = [...messages, msg];
       }
       typing.remove(msg.chatId);

@@ -5,7 +5,9 @@ import '../store.dart';
 import '../theme.dart';
 
 class LoginScreen extends StatefulWidget {
-  const LoginScreen({super.key});
+  const LoginScreen({super.key, this.startRegister = false});
+
+  final bool startRegister;
 
   @override
   State<LoginScreen> createState() => _LoginScreenState();
@@ -17,7 +19,7 @@ class _LoginScreenState extends State<LoginScreen> {
   final _name = TextEditingController();
   final _email = TextEditingController();
   bool _hidden = true;
-  bool _register = false;
+  late bool _register = widget.startRegister;
   String? _err;
 
   @override

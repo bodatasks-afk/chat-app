@@ -18,7 +18,7 @@ class GameCard extends StatelessWidget {
     final g = app.games[gameId];
     final kind = (g?['kind'] ?? 'xo').toString();
     final status = ((g?['state'] as Map?)?['status'] ?? '').toString();
-    final title = kind == 'xo' ? 'تيك تاك تو' : 'ستوب';
+    final title = kind == 'xo' ? 'إكس أو' : 'اسم حيوان نبات';
     final icon = kind == 'xo' ? Icons.grid_3x3_rounded : Icons.timer_outlined;
     return Column(
       mainAxisSize: MainAxisSize.min,
@@ -170,7 +170,7 @@ class _GameScreenState extends State<GameScreen> {
                       onPressed: () => Navigator.of(context).maybePop(),
                     ),
                     Text(
-                      kind == 'xo' ? 'تيك تاك تو' : 'ستوب',
+                      kind == 'xo' ? 'إكس أو' : 'اسم حيوان نبات',
                       style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: kInk),
                     ),
                   ],

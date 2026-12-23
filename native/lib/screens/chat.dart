@@ -257,11 +257,11 @@ class _ChatScreenState extends State<ChatScreen> {
                           itemBuilder: (_) => [
                             PopupMenuItem(
                               value: 'xo',
-                              child: Text('تيك تاك تو', style: TextStyle(color: kInk)),
+                              child: Text('إكس أو', style: TextStyle(color: kInk)),
                             ),
                             PopupMenuItem(
                               value: 'categories',
-                              child: Text('ستوب', style: TextStyle(color: kInk)),
+                              child: Text('اسم حيوان نبات', style: TextStyle(color: kInk)),
                             ),
                           ],
                         ),

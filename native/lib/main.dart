@@ -35,7 +35,8 @@ class ChatApp extends StatelessWidget {
             home: !app.ready
                 ? const _Splash()
                 : (app.user == null
-                    ? LoginScreen()
+                    ? LoginScreen(
+                        startRegister: kDemo && Uri.base.queryParameters['screen'] == 'signup')
                     : (kDemo && app.activeChat != null
                         ? ChatScreen(chat: app.activeChat!)
                         : const HomeShell())),

@@ -61,6 +61,7 @@ class Message {
   final int? editedAt;
   final Map<String, dynamic>? reply;
   final bool pending;
+  final String? clientId;
 
   Message({
     required this.id,
@@ -75,6 +76,7 @@ class Message {
     this.editedAt,
     this.reply,
     this.pending = false,
+    this.clientId,
   });
 
   factory Message.fromJson(Map<String, dynamic> j) {
@@ -92,6 +94,7 @@ class Message {
       status: j['status'] as String?,
       editedAt: (j['editedAt'] as num?)?.toInt(),
       reply: j['reply'] is Map ? Map<String, dynamic>.from(j['reply'] as Map) : null,
+      clientId: j['clientId'] as String?,
     );
   }
 
