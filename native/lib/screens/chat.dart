@@ -192,7 +192,7 @@ class _ChatScreenState extends State<ChatScreen> {
                   child: Container(
                     padding: EdgeInsets.fromLTRB(6, 8, 12, 8),
                     decoration: BoxDecoration(
-                      color: Color(0x8C0A0E27),
+                      color: pal.headerBg,
                       border: Border(bottom: BorderSide(color: Colors.white.withValues(alpha: 0.1))),
                     ),
                     child: Row(
@@ -311,7 +311,7 @@ class _ChatScreenState extends State<ChatScreen> {
                   child: Container(
                     padding: EdgeInsets.fromLTRB(10, 8, 10, 8),
                     decoration: BoxDecoration(
-                      color: Color(0x9E0A0E27),
+                      color: pal.composerBg,
                       border: Border(top: BorderSide(color: Colors.white.withValues(alpha: 0.1))),
                     ),
                     child: SafeArea(
@@ -480,7 +480,9 @@ class _ChatScreenState extends State<ChatScreen> {
         style: TextStyle(
           fontSize: 14.5,
           height: 1.6,
-          color: m.deleted ? Colors.white38 : (mine ? Colors.white : Color(0xFFF5F2FF)),
+          color: m.deleted
+              ? (pal.light ? pal.muted : Colors.white38)
+              : (mine ? pal.outInk : (pal.light ? pal.ink : Color(0xFFF5F2FF))),
           fontStyle: m.deleted ? FontStyle.italic : FontStyle.normal,
         ),
       );
@@ -499,7 +501,7 @@ class _ChatScreenState extends State<ChatScreen> {
                 style: TextStyle(
                   fontSize: 11.5,
                   fontWeight: FontWeight.w700,
-                  color: Color(0xFFC4B5FD),
+                  color: pal.light ? Color(0xFF5B21B6) : Color(0xFFC4B5FD),
                 ),
               ),
             ),
@@ -532,14 +534,19 @@ class _ChatScreenState extends State<ChatScreen> {
                       margin: EdgeInsets.only(bottom: 6),
                       padding: EdgeInsets.all(6),
                       decoration: BoxDecoration(
-                        color: Colors.black.withValues(alpha: 0.22),
+                        color: pal.light
+                            ? Colors.black.withValues(alpha: 0.06)
+                            : Colors.black.withValues(alpha: 0.22),
                         borderRadius: BorderRadius.circular(10),
                       ),
                       child: Text(
                         '${m.reply!['senderName'] ?? ''}: ${m.reply!['body'] ?? ''}',
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
-                        style: TextStyle(fontSize: 12, color: Colors.white70),
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: mine ? Colors.white70 : (pal.light ? pal.ink : Colors.white70),
+                        ),
                       ),
                     ),
                   content,
@@ -552,11 +559,15 @@ class _ChatScreenState extends State<ChatScreen> {
                           padding: EdgeInsets.only(left: 4),
                           child: Text('معدّلة',
                               style: TextStyle(
-                                  fontSize: 10, color: mine ? Colors.white70 : kMuted)),
+                                  fontSize: 10,
+                                  color: mine ? Colors.white70 : (pal.light ? pal.muted : kMuted))),
                         ),
                       Text(
                         _time(m.createdAt),
-                        style: TextStyle(fontSize: 10.5, color: mine ? Colors.white70 : kMuted),
+                        style: TextStyle(
+                          fontSize: 10.5,
+                          color: mine ? Colors.white70 : (pal.light ? pal.muted : kMuted),
+                        ),
                       ),
                       if (mine)
                         Padding(
@@ -568,7 +579,7 @@ class _ChatScreenState extends State<ChatScreen> {
                                     ? Icons.done_all
                                     : Icons.done),
                             size: 14,
-                            color: Colors.white70,
+                            color: mine ? Colors.white70 : pal.muted,
                           ),
                         ),
                     ],
