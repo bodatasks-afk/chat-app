@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import 'demo.dart';
+import 'screens/chat.dart';
 import 'screens/chats.dart';
 import 'screens/login.dart';
 import 'store.dart';
@@ -30,7 +32,11 @@ class ChatApp extends StatelessWidget {
             ),
             home: !app.ready
                 ? const _Splash()
-                : (app.user == null ? const LoginScreen() : const ChatsScreen()),
+                : (app.user == null
+                    ? const LoginScreen()
+                    : (kDemo && app.activeChat != null
+                        ? ChatScreen(chat: app.activeChat!)
+                        : const ChatsScreen())),
           );
         },
       ),
