@@ -1808,20 +1808,6 @@ if (!db.prepare("SELECT 1 FROM users WHERE role = 'admin'").get()) {
   initSettings();
   initPush();
   initAdmin();
-  try {
-    const purge = String(process.env.PURGE_USERS || '').split(',').map((x) => x.trim()).filter(Boolean);
-    for (const uname of purge) {
-      const u = getUserByName(uname);
-      if (u && u.role !== 'admin') {
-        db.prepare('DELETE FROM chat_members WHERE user_id = ?').run(u.id);
-        db.prepare('DELETE FROM messages WHERE sender_id = ?').run(u.id);
-        db.prepare('DELETE FROM sessions WHERE user_id = ?').run(u.id);
-        db.prepare('DELETE FROM reactions WHERE user_id = ?').run(u.id);
-        db.prepare('DELETE FROM users WHERE id = ?').run(u.id);
-        console.log('[purge] removed user ' + uname);
-      }
-    }
-  } catch (e) { console.error('[purge]', e.message); }
   const PORT = process.env.PORT || 3000;
   server.listen(PORT, '0.0.0.0', () => console.log('listening on ' + PORT + (pool ? ' [persist: on]' : ' [persist: off]')));
 })();
