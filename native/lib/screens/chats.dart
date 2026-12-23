@@ -237,7 +237,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
                               style: TextStyle(
                                 fontWeight: FontWeight.w600,
                                 fontSize: 14.5,
-                                color: Color(0xFFF7F5FF),
+                                color: kInk,
                               ),
                             ),
                           ),

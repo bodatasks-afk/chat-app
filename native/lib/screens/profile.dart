@@ -99,7 +99,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        backgroundColor: Color(0xFF141833),
+        backgroundColor: pal.light ? Colors.white : const Color(0xFF141833),
         title: Text('تغيير الباسورد', style: TextStyle(color: kInk)),
         content: Column(
           mainAxisSize: MainAxisSize.min,

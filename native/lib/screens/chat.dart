@@ -221,7 +221,7 @@ class _ChatScreenState extends State<ChatScreen> {
                                     style: TextStyle(
                                       fontSize: 15.5,
                                       fontWeight: FontWeight.w700,
-                                      color: Color(0xFFF7F5FF),
+                                      color: kInk,
                                     ),
                                   ),
                                   Text(
@@ -241,7 +241,7 @@ class _ChatScreenState extends State<ChatScreen> {
                         Spacer(),
                         PopupMenuButton<String>(
                           icon: Icon(Icons.sports_esports_outlined, color: kInk),
-                          color: Color(0xFF141833),
+                          color: pal.light ? Colors.white : const Color(0xFF141833),
                           onSelected: (kind) async {
                             try {
                               final g = await app.startGame(kind);
