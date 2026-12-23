@@ -37,11 +37,12 @@ class AppState extends ChangeNotifier {
     if (kDemo) {
       appName = 'محادثات';
       ready = true;
-      final frag = Uri.base.fragment;
-      if (frag != 'login') {
+      final q = Uri.base.queryParameters;
+      final screen = q['screen'] ?? '';
+      if (screen != 'login') {
         user = demoMe();
         chats = demoChats();
-        if (frag == 'chat') {
+        if (screen == 'chat') {
           activeChat = demoChat();
           messages = demoMessages();
           typing[10] = 'سارة';
