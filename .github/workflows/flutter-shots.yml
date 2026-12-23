@@ -63,9 +63,16 @@ jobs:
             const browser = await puppeteer.launch({args:["--no-sandbox","--disable-setuid-sandbox"]});
             const page = await browser.newPage();
             await page.setViewport({width: 411, height: 891, deviceScaleFactor: 2});
-            const shots = [["login","01-login"],["chats","02-chats"],["chat","03-chat"]];
-            for (const [frag, name] of shots) {
-              await page.goto("http://127.0.0.1:8088/?screen=" + frag, {waitUntil: "networkidle2", timeout: 60000});
+            const shots = [
+              ["login","01-login","dark"],
+              ["chats","02-chats","dark"],
+              ["chat","03-chat","dark"],
+              ["chats","04-chats-light","light"],
+              ["chat","05-chat-light","light"],
+              ["create","06-create-light","light"],
+            ];
+            for (const [frag, name, theme] of shots) {
+              await page.goto("http://127.0.0.1:8088/?screen=" + frag + "&theme=" + theme, {waitUntil: "networkidle2", timeout: 60000});
               await page.reload({waitUntil: "networkidle2", timeout: 60000});
               await new Promise(r => setTimeout(r, 6000));
               await page.screenshot({path: "shots/" + name + ".png"});

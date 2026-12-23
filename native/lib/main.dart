@@ -5,6 +5,7 @@ import 'demo.dart';
 import 'screens/chat.dart';
 import 'screens/chats.dart';
 import 'screens/shell.dart';
+import 'screens/shell.dart';
 import 'screens/login.dart';
 import 'store.dart';
 import 'theme.dart';
@@ -37,7 +38,7 @@ class ChatApp extends StatelessWidget {
                     ? LoginScreen()
                     : (kDemo && app.activeChat != null
                         ? ChatScreen(chat: app.activeChat!)
-                        : ChatsScreen())),
+                        : const HomeShell())),
           );
         },
       ),
