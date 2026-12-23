@@ -333,7 +333,14 @@
     if (window.Splash) Splash.hide().catch(function () {});
   }
 
+  function chatSkeleton() {
+    var el = $('#chat-list');
+    if (!el || (S.chats && S.chats.length)) return;
+    var row = '<div class="sk-row"><div class="sk sk--av"></div><div style="flex:1"><div class="sk sk--l1"></div><div class="sk sk--l2"></div></div></div>';
+    el.innerHTML = row + row + row + row + row + row;
+  }
   function loadChats() {
+    chatSkeleton();
     return apiRetry('/api/chats', 3).then(function (r) {
       S.chats = r.chats || [];
       saveChatsCache();
@@ -545,6 +552,7 @@
       }).join('') + '</div>';
     }
 
+    if (m.forwarded) inner += '<div class="bubble__fwd">↪ محوّلة</div>';
     inner += '<div class="bubble__meta">' + (m.pinned ? '<span class="edited">مثبتة · </span>' : '') + timeStr(m.createdAt) + (m.editedAt ? ' · <span class="edited">معدّلة</span>' : '') + (mine ? ticksHTML(m) : '') + '</div>';
     return '<div class="' + cls + '" data-msg="' + m.id + '">' +
       (mine ? '' : avatarHTML(m.sender, 'avatar avatar--sm')) +
@@ -606,6 +614,7 @@
       html += bubbleHTML(m);
     });
     box.innerHTML = html || '<div style="text-align:center;color:var(--muted);font-size:13px;margin-top:40px">مفيش رسايل لسه — اكتب أول رسالة</div>';
+    applyLang();
   }
   function appendMessage(m) {
     if (S.messages.some(function (x) { return x.id === m.id; })) return;
@@ -759,6 +768,7 @@
     $('#sheet-panel').innerHTML = html;
     $('#sheet').classList.remove('hidden');
     navPush('sheet', function () { closeSheet(true); });
+    applyLang();
   }
   function closeSheet(fromPop) {
     var wasOpen = !$('#sheet').classList.contains('hidden');
@@ -770,6 +780,7 @@
     $('#modal-card').innerHTML = html;
     $('#modal').classList.remove('hidden');
     navPush('modal', function () { closeModal(true); });
+    applyLang();
   }
   function closeModal(fromPop) {
     var wasOpen = !$('#modal').classList.contains('hidden');
@@ -841,7 +852,8 @@
       localStorage.setItem('lang', S.lang);
       this.classList.toggle('is-on', S.lang === 'en');
       applyLang();
-      renderChats();
+      toast(S.lang === 'en' ? 'English' : 'العربية');
+      setTimeout(function () { location.reload(); }, 250);
     };
     $('#pf-save').onclick = function () {
       api('/api/me', { body: { name: $('#pf-name').value, bio: $('#pf-bio').value } })
@@ -1030,6 +1042,7 @@
     openSheet('<h3>' + (mine ? 'رسالتك' : esc(m.sender.name)) + '</h3>' +
       '<div class="reactbar">' + EMO.map(function (e) { return '<button data-emo="' + e + '">' + e + '</button>'; }).join('') + '</div>' +
       '<button class="row" id="mm-reply">رد</button>' +
+      (m.type !== 'deleted' ? '<button class="row" id="mm-fwd">تحويل</button>' : '') +
       (mine && m.type === 'text' && !m.deleted ? '<button class="row" id="mm-edit">تعديل الرسالة</button>' : '') +
       (m.type !== 'deleted' ? '<button class="row" id="mm-pin">' + (m.pinned ? 'إلغاء التثبيت' : 'تثبيت في المحادثة') + '</button>' : '') +
       (m.type === 'text' ? '<button class="row" id="mm-copy">نسخ</button>' : '') +
@@ -1060,6 +1073,20 @@
       navigator.clipboard.writeText(m.body).then(function () { toast('اتنقلت'); closeSheet(); });
     };
     if ($('#mm-open')) $('#mm-open').onclick = function () { window.open(m.file.url, '_blank'); closeSheet(); };
+    if ($('#mm-fwd')) $('#mm-fwd').onclick = function () {
+      var others = (S.chats || []).filter(function (c) { return c.id !== S.chat.id; });
+      if (!others.length) { toast('مفيش محادثة تانية تحوّل لها'); return; }
+      openSheet('<h3>تحويل الرسالة لـ</h3>' + others.slice(0, 40).map(function (c) {
+        return '<button class="row" data-fwd="' + c.id + '">' + esc(c.title || 'محادثة') + '</button>';
+      }).join(''));
+      $$('#sheet-panel [data-fwd]').forEach(function (b) {
+        b.onclick = function () {
+          api('/api/messages/' + m.id + '/forward', { body: { chatIds: [Number(b.getAttribute('data-fwd'))] } })
+            .then(function (r) { closeSheet(); toast('اتحوّلت لـ ' + r.forwarded + ' محادثة'); loadChats(); })
+            .catch(function (e) { toast(e.message); });
+        };
+      });
+    };
     if ($('#mm-del')) $('#mm-del').onclick = function () {
       api('/api/messages/' + m.id + '/delete', { body: {} }).then(function (r) {
         replaceMessage(r.message); closeSheet(); toast('اتحذفت');
@@ -1844,7 +1871,13 @@
   function membersSheet() {
     var me = (S.chat.members || []).find(function (m) { return m.id === S.me.id; });
     var canManage = me && (me.member_role === 'owner' || me.member_role === 'admin' || S.me.role === 'admin');
-    openSheet('<h3>الأعضاء</h3>' + (S.chat.members || []).map(function (m) {
+    var info = (S.chat.type === 'group' && canManage) ? ('<div class="group-info">' +
+      '<label class="field"><span>اسم الجروب</span><input id="gi-title" type="text" value="' + esc(S.chat.title || '') + '"></label>' +
+      '<label class="field" style="margin-top:8px"><span>وصف الجروب</span><input id="gi-about" type="text" value="' + esc(S.chat.about || '') + '" placeholder="الجروب ده عن إيه؟"></label>' +
+      '<div class="field--row" style="margin-top:10px"><input type="file" id="gi-avatar" accept="image/*" class="hidden">' +
+      '<button class="btn btn--ghost btn--sm" id="gi-avatar-btn">تغيير صورة الجروب</button>' +
+      '<button class="btn btn--brand btn--sm" id="gi-save">حفظ</button></div></div>') : '';
+    openSheet('<h3>' + (S.chat.type === 'group' ? 'بيانات الجروب والأعضاء' : 'الأعضاء') + '</h3>' + info + (S.chat.members || []).map(function (m) {
       return '<div class="member-row">' + avatarHTML(m, 'avatar avatar--sm') +
         '<div style="flex:1"><div style="font-size:14px;font-weight:600">' + esc(m.name) + (m.id === S.me.id ? ' (أنت)' : '') + '</div>' +
         '<div style="font-size:11.5px;color:var(--muted)">@' + esc(m.username) + '</div></div>' +
@@ -1853,6 +1886,20 @@
           '<button class="btn btn--danger btn--sm" data-kick="' + m.id + '">إزالة</button>' : '') +
         '</div>';
     }).join(''));
+    if ($('#gi-save')) {
+      var giAvatar = S.chat.avatar || '';
+      $('#gi-avatar-btn').onclick = function () { $('#gi-avatar').click(); };
+      $('#gi-avatar').onchange = function () {
+        var f = this.files[0]; if (!f) return;
+        var fd = new FormData(); fd.append('file', f);
+        api('/api/upload', { body: fd }).then(function (r) { giAvatar = r.url; toast('الصورة اتحملت، اضغط حفظ'); });
+      };
+      $('#gi-save').onclick = function () {
+        api('/api/chats/' + S.chat.id + '/info', { body: { title: $('#gi-title').value, about: $('#gi-about').value, avatar: giAvatar } })
+          .then(function (r) { S.chat = r.chat; updateChat(r.chat); closeSheet(); toast('اتحفظ'); loadChats(); })
+          .catch(function (e) { toast(e.message); });
+      };
+    }
     $$('#sheet-panel [data-promote]').forEach(function (b) {
       b.onclick = function () {
         var cur = b.getAttribute('data-cur');
@@ -2028,9 +2075,49 @@
     'إلغاء': 'Cancel', 'الشروط والسياسة': 'Terms & privacy', 'لوحة الإدارة': 'Admin panel',
     'إحصائيات': 'Stats', 'إعدادات التطبيق': 'App settings', 'المستخدمين': 'Users',
     'البلاغات': 'Reports', 'إشعار جماعي': 'Broadcast', 'تشغيل الإشعارات': 'Enable notifications',
-    'محادثة جديدة': 'New chat', 'المؤرشف': 'Archived', '+ مجلد': '+ Folder', 'الكل': 'All'
+    'محادثة جديدة': 'New chat', 'المؤرشف': 'Archived', '+ مجلد': '+ Folder', 'الكل': 'All',
+    'متصل': 'Online', 'ستوريك': 'Your story', 'غير مقروء': 'Unread', 'المجموعات': 'Groups', 'المفضلة': 'Favorites',
+    'المحادثات': 'Chats', 'إنشاء': 'Create', 'الإعدادات': 'Settings', 'الآن': 'now', 'أمس': 'yesterday', 'اليوم': 'today',
+    'جروب': 'Group', 'أعضاء': 'members', 'حسابي': 'Profile', 'الإشعارات': 'Notifications', 'بحث': 'Search',
+    'بحث في المحادثة': 'Search in chat', 'رجوع': 'Back', 'إرفاق': 'Attach', 'رسالة': 'Message', 'تسجيل صوتي': 'Voice message',
+    'إرسال': 'Send', 'تسجيل الدخول': 'Sign in', 'حساب جديد': 'New account', 'اسم المستخدم': 'Username',
+    'الاسم اللي هيظهر للناس': 'Display name', 'البريد الإلكتروني (اختياري)': 'Email (optional)', 'الباسورد': 'Password',
+    'دخول': 'Sign in', 'إنشاء الحساب': 'Create account', 'ابدأ محادثة': 'Start a chat',
+    'اختار حد من القائمة أو اعمل جروب جديد': 'Pick someone or start a group', 'محادثة جديدة': 'New chat',
+    'متصل الآن': 'Online now', 'ثبّت التطبيق على شاشتك': 'Install the app', 'تثبيت': 'Install',
+    'شغّل الإشعارات': 'Turn on notifications', 'تشغيل': 'Enable', 'إلغاء': 'Cancel', 'فتح': 'Open',
+    'افتح بالبصمة': 'Unlock with fingerprint', 'مثال: example_user': 'e.g. example_user', 'اسمك': 'Your name',
+    '٦ حروف على الأقل': '6 characters minimum', 'دور على محادثة أو حد…': 'Search chats or people…',
+    'دور في الرسايل…': 'Search messages…', 'خيارات': 'Options', 'مفيش محادثات مؤرشفة': 'No archived chats',
+    'مفيش محادثات لسه. اضغط ✚ وابدأ.': 'No chats yet. Tap + to start.', 'بيكتب دلوقتي…': 'typing…',
+    'رسالة محذوفة': 'Deleted message', 'ملف': 'File', 'صورة': 'Photo', 'فيديو': 'Video', 'رسالة صوتية': 'Voice message',
+    'الملف أكبر من ٢٥ ميجا': 'File is larger than 25 MB', 'بيترفع…': 'Uploading…', 'تم الإرسال': 'Sent',
+    'الحالة اتغيرت': 'Status updated', 'المظهر حسب إعداد الجهاز': 'Theme follows device', 'الوضع النهاري': 'Light mode',
+    'الوضع الليلي': 'Dark mode', 'العربية': 'Arabic', 'تم الحفظ': 'Saved', 'تم تغيير الصورة': 'Photo updated',
+    'القفل اتشغل': 'App lock enabled', 'القفل اتلغى': 'App lock disabled', 'تم تغيير الباسورد': 'Password changed',
+    'اختار أعضاء الجروب': 'Pick group members', 'إلغاء الكتم': 'Unmute', 'كتم المحادثة': 'Mute chat',
+    'إلغاء الحظر': 'Unblock', 'حظر المستخدم': 'Block user', 'المحادثة اتكتمت': 'Chat muted', 'الكتم اتلغى': 'Chat unmuted',
+    'تم إرسال البلاغ': 'Report sent', 'المستخدم اتحظر': 'User blocked', 'الحظر اتلغى': 'User unblocked',
+    'رد': 'Reply', 'تحويل': 'Forward', 'تعديل الرسالة': 'Edit message', 'تثبيت في المحادثة': 'Pin in chat',
+    'إلغاء التثبيت': 'Unpin', 'نسخ': 'Copy', 'حذف': 'Delete', 'إبلاغ': 'Report', 'فتح الملف': 'Open file',
+    'رسالتك': 'Your message', 'الأعضاء': 'Members', 'بيانات الجروب والأعضاء': 'Group info & members',
+    'اسم الجروب': 'Group name', 'وصف الجروب': 'Group description', 'تغيير صورة الجروب': 'Change group photo',
+    'حفظ': 'Save', 'المالك': 'Owner', 'أدمن': 'Admin', 'إزالة': 'Remove', 'اتشال من الجروب': 'Removed from group',
+    'تحويل الرسالة لـ': 'Forward to', 'اتحوّلت لـ': 'Forwarded to', 'مفيش محادثة تانية تحوّل لها': 'No other chat to forward to',
+    'مثبتة ·': 'Pinned ·', 'معدّلة': 'edited', 'محوّلة': 'Forwarded', 'الرسالة الأصلية مش متاحة': 'Original message unavailable',
+    'بنجيب الرسالة الأصلية…': 'Loading original…', 'حصلت مشكلة': 'Something went wrong', 'تسجيل الخروج': 'Sign out',
+    'تغيير الباسورد': 'Change password', 'قائمة المحظورين': 'Blocked list', 'المجلدات': 'Folders',
+    'الشروط والسياسة': 'Terms & privacy', 'لوحة الإدارة': 'Admin panel', 'إحصائيات': 'Stats',
+    'إعدادات التطبيق': 'App settings', 'المستخدمين': 'Users', 'البلاغات': 'Reports', 'إشعار جماعي': 'Broadcast',
+    'تشغيل الإشعارات': 'Enable notifications', 'نبذة': 'Bio', 'الاسم': 'Name', 'تغيير الصورة': 'Change photo',
+    'أصوات الإشعارات': 'Notification sounds', 'المظهر': 'Theme', 'نهاري': 'Light', 'ليلي': 'Dark', 'تلقائي': 'Auto',
+    'مشغول': 'Busy', 'بعيد': 'Away', 'قفل التطبيق برقم سري': 'App lock', 'القنوات العامة': 'Public channels',
+    'المفضلة': 'Favorites', 'الأرشيف': 'Archive', 'مغادرة الجروب': 'Leave group', 'لينك الدعوة': 'Invite link'
   };
   function applyLang() {
+    var html = document.documentElement;
+    html.setAttribute('lang', S.lang === 'en' ? 'en' : 'ar');
+    html.setAttribute('dir', S.lang === 'en' ? 'ltr' : 'rtl');
     if (S.lang !== 'en') return;
     var walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, null);
     var n;
@@ -2069,6 +2156,7 @@
       var s2 = e.target.closest('[data-story]');
       if (s2) openStory(Number(s2.getAttribute('data-story')));
     };
+    applyLang();
   }
 
   function pickStory() {

@@ -954,3 +954,13 @@ html[data-skin="d"][data-theme="light"] .toast{background:linear-gradient(120deg
 .pill--role{background:rgba(124,92,255,.14);color:#5B21B6;border:1px solid rgba(124,92,255,.22)}
 html[data-skin="d"] .pill--role{background:linear-gradient(120deg,rgba(139,92,246,.42),rgba(34,211,238,.34));color:#F2EFFF;border:1px solid rgba(255,255,255,.20)}
 html[data-skin="d"][data-theme="light"] .pill--role{background:linear-gradient(120deg,#F3EDFF,#E6F7FF);color:#5B21B6;border:1px solid rgba(124,92,255,.20)}
+
+/* ---- محوّلة ---- */
+.bubble__fwd{font-size:11px;color:var(--muted);margin-bottom:3px;font-style:italic}
+/* ---- سكيلتون تحميل ---- */
+.sk-row{display:flex;gap:10px;align-items:center;padding:10px 12px}
+.sk{background:linear-gradient(90deg,rgba(150,150,180,.14),rgba(150,150,180,.28),rgba(150,150,180,.14));background-size:200% 100%;animation:sk 1.2s linear infinite;border-radius:8px}
+.sk--av{width:44px;height:44px;border-radius:50%;flex:none}
+.sk--l1{height:11px;width:55%}
+.sk--l2{height:9px;width:80%;margin-top:6px}
+@keyframes sk{0%{background-position:200% 0}100%{background-position:-200% 0}}

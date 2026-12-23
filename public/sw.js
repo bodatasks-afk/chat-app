@@ -1,5 +1,39 @@
-self.addEventListener('install', function (e) { self.skipWaiting(); });
-self.addEventListener('activate', function (e) { e.waitUntil(self.clients.claim()); });
+const CACHE = 'chat-app-shell-v1';
+const SHELL = ['/', '/app.css', '/app.js', '/manifest.webmanifest'];
+
+self.addEventListener('install', function (e) {
+  self.skipWaiting();
+  e.waitUntil(caches.open(CACHE).then(function (c) { return c.addAll(SHELL).catch(function () {}); }));
+});
+self.addEventListener('activate', function (e) {
+  e.waitUntil((function () {
+    return caches.keys().then(function (keys) {
+      return Promise.all(keys.filter(function (k) { return k !== CACHE; }).map(function (k) { return caches.delete(k); }));
+    });
+  })().then(function () { return self.clients.claim(); }));
+});
+
+/* network-first: النسخة الجديدة دايماً الأول، والكاش للطوارئ بس */
+self.addEventListener('fetch', function (e) {
+  var req = e.request;
+  if (req.method !== 'GET') return;
+  var url;
+  try { url = new URL(req.url); } catch (err) { return; }
+  if (url.origin !== self.location.origin) return;
+  if (url.pathname.indexOf('/api/') === 0 || url.pathname.indexOf('/uploads/') === 0 || url.pathname.indexOf('/media/') === 0) return;
+  e.respondWith(
+    fetch(req).then(function (res) {
+      if (res && res.ok && res.type === 'basic') {
+        var copy = res.clone();
+        caches.open(CACHE).then(function (c) { c.put(req, copy); }).catch(function () {});
+      }
+      return res;
+    }).catch(function () {
+      return caches.match(req).then(function (hit) { return hit || caches.match('/'); });
+    })
+  );
+});
+
 self.addEventListener('push', function (e) {
   var data = {};
   try { data = e.data ? e.data.json() : {}; } catch (err) { data = { title: 'محادثات', body: e.data ? e.data.text() : '' }; }

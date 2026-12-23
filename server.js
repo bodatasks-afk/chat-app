@@ -258,6 +258,7 @@ function migrate() {
   add("ALTER TABLE messages ADD COLUMN expire_at INTEGER");
   add("ALTER TABLE chats ADD COLUMN disappear INTEGER DEFAULT 0");
   add("ALTER TABLE chats ADD COLUMN is_public INTEGER DEFAULT 0");
+  add("ALTER TABLE messages ADD COLUMN forwarded INTEGER DEFAULT 0");
   add("ALTER TABLE chats ADD COLUMN handle TEXT");
   add("ALTER TABLE chats ADD COLUMN about TEXT DEFAULT ''");
   add("CREATE TABLE IF NOT EXISTS stories(id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER, media_url TEXT, media_type TEXT, caption TEXT, created_at INTEGER, expires_at INTEGER)");
@@ -265,6 +266,15 @@ function migrate() {
   add("CREATE TABLE IF NOT EXISTS uploads(name TEXT PRIMARY KEY, owner_id INTEGER, chat_id INTEGER, created_at INTEGER)");
   add("ALTER TABLE users ADD COLUMN email TEXT DEFAULT ''");
   add("CREATE TABLE IF NOT EXISTS devices(id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER, ip TEXT, ua TEXT, last_seen INTEGER)");
+  add("CREATE INDEX IF NOT EXISTS idx_chat_members_user ON chat_members(user_id)");
+  add("CREATE INDEX IF NOT EXISTS idx_chat_members_chat ON chat_members(chat_id)");
+  add("CREATE INDEX IF NOT EXISTS idx_messages_sender ON messages(sender_id)");
+  add("CREATE INDEX IF NOT EXISTS idx_messages_created ON messages(created_at)");
+  add("CREATE INDEX IF NOT EXISTS idx_sessions_token ON sessions(token)");
+  add("CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id)");
+  add("CREATE INDEX IF NOT EXISTS idx_uploads_owner ON uploads(owner_id)");
+  add("CREATE INDEX IF NOT EXISTS idx_notifications_user ON notifications(user_id)");
+  add("CREATE INDEX IF NOT EXISTS idx_reports_status ON reports(status)");
 }
 
 function initSettings() {
@@ -454,6 +464,7 @@ app.post('/api/login', (req, res) => {
   const username = clampStr(req.body.username, 32).trim().toLowerCase();
   const pass = String(req.body.password || '');
   if (!rateLimit('login:' + (req.ip || 'x'), 30, 15 * 60 * 1000)) return res.status(429).json({ error: 'محاولات دخول كتير، جرب بعد ربع ساعة' });
+  if (username && !rateLimit('loginuser:' + username, 10, 15 * 60 * 1000)) return res.status(429).json({ error: 'محاولات دخول كتير على الحساب ده، جرب بعد ربع ساعة' });
   const u = getUserByName(username);
   if (!u || !bcrypt.compareSync(pass, u.pass)) return res.status(401).json({ error: 'اسم المستخدم أو الباسورد غلط' });
   if (u.banned) return res.status(403).json({ error: 'حسابك محظور. كلم الإدارة' });
@@ -547,7 +558,7 @@ function chatForUser(chatId, userId) {
     title: chat.type === 'direct' ? (other ? other.name : 'محادثة') : (chat.title || 'جروب'),
     avatar: chat.type === 'direct' ? (other ? other.avatar : null) : chat.avatar,
     other: other ? userPublic(other) : null,
-    members: members.map((m) => ({ ...userPublic(m), muted: !!m.muted })),
+    members: members.map((m) => ({ ...userPublic(m), muted: !!m.muted, member_role: m.member_role || 'member', joinedAt: m.joined_at || 0 })),
     muted: !!mine.muted,
     notify: mine.notify || 'all',
     favorite: !!mine.favorite,
@@ -566,6 +577,7 @@ function chatForUser(chatId, userId) {
 
 function messageOut(row) {
   if (!row) return null;
+  const forwarded = !!row.forwarded;
   const sender = row.sender_id ? getUser(row.sender_id) : null;
   let reply = null;
   if (row.reply_to) {
@@ -621,6 +633,7 @@ function messageOut(row) {
     } catch (e) {}
   }
   return {
+    forwarded,
     id: row.id,
     chatId: row.chat_id,
     status,
@@ -803,6 +816,35 @@ app.post('/api/messages/:id/delete', requireAuth, (req, res) => {
   res.json({ ok: true, message: msg });
 });
 
+/* تحويل رسالة لمحادثة أو أكتر */
+app.post('/api/messages/:id/forward', requireAuth, (req, res) => {
+  const id = Number(req.params.id);
+  const m = db.prepare('SELECT * FROM messages WHERE id = ? AND deleted = 0').get(id);
+  if (!m) return res.status(404).json({ error: 'الرسالة مش موجودة' });
+  if (!isMember(m.chat_id, req.user.id)) return res.status(403).json({ error: 'مش عضو في المحادثة' });
+  let ids = Array.isArray(req.body.chatIds) ? req.body.chatIds.map(Number).filter(Boolean) : [];
+  ids = [...new Set(ids)].filter((cid) => isMember(cid, req.user.id));
+  if (!ids.length) return res.status(400).json({ error: 'اختار محادثة الأول' });
+  const out = [];
+  const t = nowMs();
+  for (const cid of ids) {
+    const chat = db.prepare('SELECT * FROM chats WHERE id = ?').get(cid);
+    if (!chat) continue;
+    const expireAt = chat.disappear > 0 ? t + chat.disappear * 1000 : null;
+    const r = db.prepare(`INSERT INTO messages(chat_id,sender_id,type,body,file_url,file_name,file_size,mime,created_at,expire_at,forwarded)
+      VALUES(?,?,?,?,?,?,?,?,?,?,1)`)
+      .run(cid, req.user.id, m.type, m.body, m.file_url, m.file_name, m.file_size, m.mime, t, expireAt);
+    db.prepare('UPDATE chats SET updated_at = ? WHERE id = ?').run(t, cid);
+    const msg = messageOut(db.prepare('SELECT * FROM messages WHERE id = ?').get(Number(r.lastInsertRowid)));
+    for (const uid of memberIds(cid)) {
+      emitTo([uid], { type: 'message', chatId: cid, message: msg });
+      if (uid !== req.user.id) notifyUser(uid, cid, msg, chat);
+    }
+    out.push({ chatId: cid, message: msg });
+  }
+  res.json({ forwarded: out.length, messages: out });
+});
+
 app.post('/api/chats/:id/read', requireAuth, (req, res) => {
   const chatId = Number(req.params.id);
   if (!isMember(chatId, req.user.id)) return res.status(403).json({ error: 'مش عضو' });
@@ -836,6 +878,25 @@ app.post('/api/chats/:id/members', requireAuth, (req, res) => {
   for (const id of ids) ins.run(chatId, id, 'member', t, 0);
   for (const uid of memberIds(chatId)) emitTo([uid], { type: 'chat-new', chat: chatForUser(chatId, uid) });
   res.json({ chat: chatForUser(chatId, req.user.id) });
+});
+
+/* تعديل بيانات الجروب: الاسم والوصف والصورة — للأدمن/المالك بس */
+app.post('/api/chats/:id/info', requireAuth, (req, res) => {
+  const chatId = Number(req.params.id);
+  const chat = db.prepare('SELECT * FROM chats WHERE id = ?').get(chatId);
+  if (!chat || !isMember(chatId, req.user.id)) return res.status(403).json({ error: 'مش عضو في المحادثة' });
+  if (chat.type !== 'group') return res.status(400).json({ error: 'ده مش جروب' });
+  const mine = db.prepare('SELECT role FROM chat_members WHERE chat_id = ? AND user_id = ?').get(chatId, req.user.id) || {};
+  if (!(mine.role === 'admin' || mine.role === 'owner' || chat.created_by === req.user.id)) return res.status(403).json({ error: 'التعديل ده للأدمن بس' });
+  const title = req.body.title !== undefined ? clampStr(req.body.title, 60).trim() : chat.title;
+  const about = req.body.about !== undefined ? clampStr(req.body.about, 200).trim() : (chat.about || '');
+  const avatar = req.body.avatar !== undefined ? clampStr(req.body.avatar, 400) : chat.avatar;
+  if (!title) return res.status(400).json({ error: 'اسم الجروب مطلوب' });
+  db.prepare('UPDATE chats SET title = ?, about = ?, avatar = ?, updated_at = ? WHERE id = ?').run(title, about, avatar || null, nowMs(), chatId);
+  const fresh = chatForUser(chatId, req.user.id);
+  for (const uid of memberIds(chatId)) emitTo([uid], { type: 'chat-update', chatId, chat: chatForUser(chatId, uid) });
+  logAdmin(req.user.id, 'chat-info', chatId, title);
+  res.json({ chat: fresh });
 });
 
 app.post('/api/chats/:id/leave', requireAuth, (req, res) => {
