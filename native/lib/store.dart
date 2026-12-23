@@ -135,6 +135,12 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> openChat(Chat chat) async {
+    if (kDemo) {
+      activeChat = chat;
+      typing.remove(chat.id);
+      notifyListeners();
+      return;
+    }
     activeChat = chat;
     messages = [];
     loadingMessages = true;

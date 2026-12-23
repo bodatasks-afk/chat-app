@@ -161,7 +161,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 Row(
                   children: [
                     GlassIconButton(
-                      icon: Icons.arrow_forward_rounded,
+                      icon: Icons.arrow_back_rounded,
                       onPressed: () => Navigator.of(context).maybePop(),
                     ),
                     const SizedBox(width: 10),

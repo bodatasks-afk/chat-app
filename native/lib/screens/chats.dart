@@ -57,6 +57,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
                           ),
                           Text(
                             app.user == null ? '' : '@${app.user!.username}',
+                            textDirection: TextDirection.ltr,
                             style: const TextStyle(fontSize: 11.5, color: kMuted),
                           ),
                         ],

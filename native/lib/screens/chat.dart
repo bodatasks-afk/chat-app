@@ -197,7 +197,7 @@ class _ChatScreenState extends State<ChatScreen> {
                     child: Row(
                       children: [
                         IconButton(
-                          icon: const Icon(Icons.arrow_forward_rounded, color: kInk),
+                          icon: const Icon(Icons.arrow_back_rounded, color: kInk),
                           onPressed: () => Navigator.of(context).maybePop(),
                         ),
                         GestureDetector(
