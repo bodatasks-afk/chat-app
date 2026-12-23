@@ -2207,7 +2207,12 @@ app.get('/uploads/:name', (req, res, next) => {
 
   /* أيقونة البراندنج العامة بس هي اللي بتتحول على الـ CDN. أي ملف خاص بيتقدّم من هنا
      بعد فحص العضوية، فمفيش رابط CDN بيطلع للعميل أصلاً ومفيش حاجة تتشارك من بره التطبيق. */
-  const cu = db.prepare('SELECT public_id, resource_type FROM uploads WHERE name = ?').get(name);
+  let cu = db.prepare('SELECT public_id, resource_type FROM uploads WHERE name = ?').get(name);
+  if ((!cu || !cu.public_id) && cloudReady()) {
+    /* المرفقات القديمة اتنقلت بكلاوديناري على مستوى الرسالة نفسها، مش جدول uploads */
+    const mm = db.prepare('SELECT file_public_id FROM messages WHERE file_url = ? AND file_public_id IS NOT NULL LIMIT 1').get(url);
+    if (mm && mm.file_public_id) cu = { public_id: mm.file_public_id, resource_type: 'image' };
+  }
   if (cu && cu.public_id && cloudReady()) {
     const ext = (path.extname(name) || '').toLowerCase().slice(1).replace(/[^.a-z0-9]/g, '');
     const target = cloudDeliveryUrl(cu.public_id, ext, cu.resource_type);
@@ -2217,18 +2222,22 @@ app.get('/uploads/:name', (req, res, next) => {
     }
     try {
       const up = await fetch(target, { headers: req.headers.range ? { Range: String(req.headers.range) } : {} });
-      if (!up.ok && up.status !== 206) return res.status(502).end();
-      res.status(up.status);
-      ['content-type', 'content-length', 'accept-ranges', 'content-range', 'etag', 'last-modified'].forEach((h) => {
-        const v = up.headers.get(h);
-        if (v) res.setHeader(h, v);
-      });
-      res.setHeader('Cache-Control', 'private, max-age=86400');
-      res.setHeader('X-Content-Type-Options', 'nosniff');
-      if (!up.body) return res.end();
-      return Readable.fromWeb(up.body).pipe(res);
+      if (!up.ok && up.status !== 206) {
+        /* لو كلاوديناري وقع، منقفلش الملف على صاحبه: بنكمل على النسخة المحلية */
+        try { if (up.body) up.body.cancel && up.body.cancel(); } catch (e) {}
+      } else {
+        res.status(up.status);
+        ['content-type', 'content-length', 'accept-ranges', 'content-range', 'etag', 'last-modified'].forEach((h) => {
+          const v = up.headers.get(h);
+          if (v) res.setHeader(h, v);
+        });
+        res.setHeader('Cache-Control', 'private, max-age=86400');
+        res.setHeader('X-Content-Type-Options', 'nosniff');
+        if (!up.body) return res.end();
+        return Readable.fromWeb(up.body).pipe(res);
+      }
     } catch (e) {
-      return res.status(502).end();
+      /* نفس المنطق: نكمل على النسخة المحلية بدل ما نرجّع خطأ */
     }
   }
 
