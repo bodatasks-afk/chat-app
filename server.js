@@ -1482,6 +1482,36 @@ app.get('/api/admin/backup', requireAuth, requireAdmin, async (req, res) => {
 function logAdmin(adminId, action, target, detail) {
   try { db.prepare('INSERT INTO admin_log(admin_id,action,target,detail,created_at) VALUES(?,?,?,?,?)').run(adminId, action, String(target || ''), String(detail || ''), nowMs()); } catch (e) {}
 }
+/* ---- نسخة احتياطية كاملة (قراءة فقط): السكيما + كل الصفوف + كل المرفقات ---- */
+app.get('/api/admin/backup-full', requireAuth, requireAdmin, async (req, res) => {
+  try {
+    const schema = db.prepare("SELECT type, name, sql FROM sqlite_master WHERE sql IS NOT NULL AND name NOT LIKE 'sqlite_%' ORDER BY CASE type WHEN 'table' THEN 0 ELSE 1 END, name").all();
+    const tables = db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name").all();
+    const data = {}; const counts = {};
+    for (const t of tables) {
+      try { const rows = db.prepare('SELECT * FROM "' + t.name + '"').all(); data[t.name] = rows; counts[t.name] = rows.length; } catch (e) {}
+    }
+    const names = db.prepare('SELECT name FROM uploads').all().map((r) => r.name);
+    const media = [];
+    for (const n of names) {
+      let buf = null;
+      try { const lp = path.join(UPLOAD_DIR, n); if (fs.existsSync(lp)) buf = fs.readFileSync(lp); } catch (e) {}
+      if (!buf) { try { buf = await blobGet('media/' + n); } catch (e) {} }
+      if (!buf) continue;
+      media.push({ name: n, size: buf.length, sha256: crypto.createHash('sha256').update(buf).digest('hex'), b64: buf.toString('base64') });
+    }
+    const out = {
+      meta: { createdAt: new Date().toISOString(), format: 'chat-app-backup/1', counts, mediaCount: media.length, mediaBytes: media.reduce((a, m) => a + m.size, 0) },
+      schema: schema.map((x) => ({ type: x.type, name: x.name, sql: x.sql })),
+      tables: data, media
+    };
+    res.setHeader('Content-Type', 'application/json; charset=utf-8');
+    res.setHeader('Content-Disposition', 'attachment; filename="chat-app-backup-' + new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-') + '.json"');
+    res.send(JSON.stringify(out));
+    logAdmin(req.user.id, 'backup', 'all', 'rows=' + Object.values(counts).reduce((a, b) => a + b, 0) + ' media=' + media.length);
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
 app.get('/api/admin/log', requireAuth, requireAdmin, (req, res) => {
   const rows = db.prepare('SELECT l.*, u.name AS admin_name FROM admin_log l LEFT JOIN users u ON u.id = l.admin_id ORDER BY l.id DESC LIMIT 200').all();
   res.json({ log: rows });
