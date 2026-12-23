@@ -1,0 +1,60 @@
+name: Flutter screenshots
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  shots:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Build web (demo data only)
+        working-directory: native
+        run: |
+          flutter pub get
+          flutter build web --release --dart-define=DEMO=1 --base-href /
+
+      - name: Serve build
+        working-directory: native/build/web
+        run: |
+          nohup python3 -m http.server 8088 >/tmp/serve.log 2>&1 &
+          sleep 2
+          curl -sf -o /dev/null http://127.0.0.1:8088/index.html
+
+      - name: Screenshots (device-sized)
+        run: |
+          npm init -y >/dev/null 2>&1
+          npm install puppeteer@23 >/dev/null 2>&1
+          mkdir -p shots
+          node -e '
+          const puppeteer = require("puppeteer");
+          (async () => {
+            const browser = await puppeteer.launch({args:["--no-sandbox","--disable-setuid-sandbox"]});
+            const page = await browser.newPage();
+            await page.setViewport({width: 411, height: 891, deviceScaleFactor: 2});
+            const shots = [["login","01-login"],["chats","02-chats"],["chat","03-chat"]];
+            for (const [frag, name] of shots) {
+              await page.goto("http://127.0.0.1:8088/#" + frag, {waitUntil: "networkidle2", timeout: 60000});
+              await new Promise(r => setTimeout(r, 6000));
+              await page.screenshot({path: "shots/" + name + ".png"});
+              console.log("shot", name);
+            }
+            await browser.close();
+          })().catch(e => { console.error(e); process.exit(1); });
+          '
+          ls -la shots
+
+      - name: Publish screenshots
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: native-shots
+          name: Native UI screenshots
+          files: shots/*.png

@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import 'api.dart';
+import 'demo.dart';
 import 'models.dart';
 import 'socket.dart';
 
@@ -33,6 +34,22 @@ class AppState extends ChangeNotifier {
   StreamSubscription<Map<String, dynamic>>? _sub;
 
   Future<void> init() async {
+    if (kDemo) {
+      appName = 'محادثات';
+      ready = true;
+      final frag = Uri.base.fragment;
+      if (frag != 'login') {
+        user = demoMe();
+        chats = demoChats();
+        if (frag == 'chat') {
+          activeChat = demoChat();
+          messages = demoMessages();
+          typing[10] = 'سارة';
+        }
+      }
+      notifyListeners();
+      return;
+    }
     try {
       final cfg = await api.config();
       final name = (cfg['appName'] ?? '').toString().trim();
