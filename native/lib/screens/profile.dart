@@ -46,7 +46,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
         bio: _bio.text.trim(),
       );
       app.user = updated;
-      app.notifyListeners();
+      app.refresh();
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('اتحفظ')));
     } catch (e) {
@@ -73,7 +73,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
       if (url.isEmpty) throw Exception('رفع فاشل');
       final updated = await app.api.updateProfile(avatar: url);
       app.user = updated;
-      app.notifyListeners();
+      app.refresh();
       if (mounted) setState(() {});
     } catch (e) {
       if (!mounted) return;

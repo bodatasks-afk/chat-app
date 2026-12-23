@@ -24,7 +24,7 @@ class ChatImage extends StatelessWidget {
             return Container(
               width: 220,
               height: 150,
-              color: kCard,
+              color: const Color(0x1AFFFFFF),
               alignment: Alignment.center,
               child: const SizedBox(
                 width: 22,
@@ -36,7 +36,7 @@ class ChatImage extends StatelessWidget {
           errorBuilder: (context, error, stack) => Container(
             width: 220,
             height: 120,
-            color: kCard,
+            color: const Color(0x1AFFFFFF),
             alignment: Alignment.center,
             child: const Icon(Icons.broken_image_outlined, color: Colors.white38),
           ),
@@ -94,7 +94,7 @@ class _ChatVideoState extends State<ChatVideo> {
       return Container(
         width: 220,
         height: 140,
-        decoration: BoxDecoration(color: kCard, borderRadius: BorderRadius.circular(12)),
+        decoration: BoxDecoration(color: const Color(0x1AFFFFFF), borderRadius: BorderRadius.circular(12)),
         alignment: Alignment.center,
         child: const SizedBox(
           width: 22,

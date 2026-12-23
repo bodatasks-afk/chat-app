@@ -249,6 +249,8 @@ class AppState extends ChangeNotifier {
     }
   }
 
+  void refresh() => notifyListeners();
+
   void sendTyping(bool isTyping) {
     final chat = activeChat;
     if (chat == null) return;

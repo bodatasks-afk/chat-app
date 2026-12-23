@@ -129,8 +129,9 @@ class _ChatScreenState extends State<ChatScreen> {
       name = picked.name;
     } else {
       final res = await FilePicker.platform.pickFiles();
-      final f = res?.files.isNotEmpty == true ? res!.files.first : null;
-      if (f == null || f.path == null) return;
+      if (res == null || res.files.isEmpty) return;
+      final f = res.files.first;
+      if (f.path == null) return;
       path = f.path;
       name = f.name;
     }
