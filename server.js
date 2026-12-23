@@ -257,7 +257,6 @@ function migrate() {
   add("ALTER TABLE users ADD COLUMN pin_hash TEXT DEFAULT ''");
   add("ALTER TABLE users ADD COLUMN lock_enabled INTEGER DEFAULT 0");
   add("ALTER TABLE users ADD COLUMN webauthn_id TEXT DEFAULT ''");
-  add("CREATE TABLE IF NOT EXISTS push_devices(token TEXT PRIMARY KEY, user_id INTEGER, platform TEXT, created_at INTEGER)");
   add("ALTER TABLE messages ADD COLUMN expire_at INTEGER");
   add("ALTER TABLE chats ADD COLUMN disappear INTEGER DEFAULT 0");
   add("ALTER TABLE chats ADD COLUMN is_public INTEGER DEFAULT 0");
@@ -1008,18 +1007,6 @@ app.post('/api/reports', requireAuth, (req, res) => {
 
 /* ---------------- push ---------------- */
 app.get('/api/push/key', (req, res) => res.json({ key: vapid.publicKey || '' }));
-
-/* تسجيل توكن FCM لجهاز أندرويد/آيفون — التخزين بس، الإرسال لسه مش مفعّل */
-app.post('/api/push/device', requireAuth, (req, res) => {
-  const token = clampStr(req.body.token, 400).trim();
-  const platform = req.body.platform === 'ios' ? 'ios' : 'android';
-  if (!token) return res.status(400).json({ error: 'توكن ناقص' });
-  try {
-    db.prepare('INSERT INTO push_devices(token,user_id,platform,created_at) VALUES(?,?,?,?) ON CONFLICT(token) DO UPDATE SET user_id = excluded.user_id, platform = excluded.platform')
-      .run(token, req.user.id, platform, nowMs());
-  } catch (e) { return res.status(500).json({ error: 'مشكلة في التسجيل' }); }
-  res.json({ ok: true });
-});
 
 app.post('/api/push/subscribe', requireAuth, (req, res) => {
   const sub = req.body || {};

@@ -33,19 +33,6 @@ jobs:
         working-directory: native
         run: bash tool/prepare_android.sh
 
-      - name: Decode google-services.json
-        env:
-          GS_B64: ${{ secrets.GOOGLE_SERVICES_JSON }}
-        run: |
-          if [ -z "$GS_B64" ]; then echo "::warning::GOOGLE_SERVICES_JSON missing, FCM disabled"; exit 0; fi
-          echo "$GS_B64" | base64 -d > native/android/app/google-services.json 2>/dev/null || true
-          if [ -s native/android/app/google-services.json ]; then
-            python3 -c "import json;d=json.load(open('native/android/app/google-services.json'));print('google-services ok for', d['client'][0]['client_info']['android_client_info']['package_name'])"
-            (cd native && python3 tool/patch_android.py)
-          else
-            echo "::error::google-services.json invalid"; exit 1
-          fi
-
       - name: Decode signing keystore
         env:
           KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
