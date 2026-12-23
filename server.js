@@ -282,6 +282,8 @@ function migrate() {
   add("CREATE INDEX IF NOT EXISTS idx_messages_file ON messages(chat_id) WHERE file_url IS NOT NULL");
   add("CREATE INDEX IF NOT EXISTS idx_games_chat ON games(chat_id, updated_at)");
   add("CREATE INDEX IF NOT EXISTS idx_games_updated ON games(updated_at)");
+  add("ALTER TABLE uploads ADD COLUMN public_id TEXT");
+  add("ALTER TABLE uploads ADD COLUMN resource_type TEXT");
 }
 
 function initSettings() {
@@ -940,7 +942,23 @@ app.post('/api/upload', requireAuth, (req, res) => {
       return res.status(400).json({ error: 'نوع الملف مش مدعوم' });
     }
     if (!req.file.size) { try { fs.unlinkSync(req.file.path); } catch (e) {} return res.status(400).json({ error: 'الملف فاضي' }); }
-    try { db.prepare('INSERT OR REPLACE INTO uploads(name,owner_id,created_at) VALUES(?,?,?)').run(req.file.filename, req.user.id, nowMs()); } catch (e) {}
+    const isImage = /^image\//i.test(req.file.mimetype || '');
+    const IMG_CAP = 10 * 1024 * 1024;
+    if (isImage && req.file.size > IMG_CAP) {
+      try { fs.unlinkSync(req.file.path); } catch (e) {}
+      return res.status(400).json({ error: 'الصورة أكبر من ١٠ ميجا، صغّرها وجرب تاني' });
+    }
+    let cloudPub = null;
+    let cloudRt = null;
+    if (cloudReady()) {
+      try {
+        const buf = fs.readFileSync(req.file.path);
+        const up = await cloudUpload(buf, req.file.filename, req.file.mimetype, 'chatapp/' + req.file.filename.replace(/\.[^.]+$/, ''));
+        cloudPub = up.public_id;
+        cloudRt = up.resource_type || 'image';
+      } catch (e) { console.error('[cloudinary upload]', e.message); }
+    }
+    try { db.prepare('INSERT OR REPLACE INTO uploads(name,owner_id,created_at,public_id,resource_type) VALUES(?,?,?,?,?)').run(req.file.filename, req.user.id, nowMs(), cloudPub, cloudRt); } catch (e) {}
     /* لازم الملف يتخزن في Supabase قبل ما نقول للمستخدم إن الرفع نجح */
     if (pool) {
       try {
@@ -1030,6 +1048,13 @@ async function cloudUpload(buf, filename, mime, publicId) {
   try { j = await r.json(); } catch (e) {}
   if (!r.ok) throw new Error('cloudinary ' + r.status + ' ' + ((j.error && j.error.message) || 'upload failed'));
   return j;
+}
+function cloudDeliveryUrl(publicId, ext, resourceType) {
+  const rt = resourceType || 'image';
+  const tr = rt === 'image' ? 'f_auto,q_auto/' : '';
+  const path = tr + publicId + (ext ? '.' + ext : '');
+  const sig = crypto.createHash('sha1').update(path + CLD.secret).digest('base64').replace(/\+/g, '-').replace(/\//g, '_').slice(0, 8);
+  return 'https://res.cloudinary.com/' + CLD.cloud + '/' + rt + '/upload/s--' + sig + '--/' + path;
 }
 async function cloudFetchBytes(url) {
   const r = await fetch(url);
@@ -2142,6 +2167,14 @@ app.get('/uploads/:name', requireAuth, async (req, res) => {
     }
   }
   if (!allowed) return res.status(403).json({ error: 'مش مسموح تشوف الملف ده' });
+
+  /* الملفات الجديدة بتتقدم من كلاوديناري برابط موقّع، والفحص فوق بيتم قبل التحويل */
+  const cu = db.prepare('SELECT public_id, resource_type FROM uploads WHERE name = ?').get(name);
+  if (cu && cu.public_id && cloudReady()) {
+    const ext = (path.extname(name) || '').toLowerCase().slice(1).replace(/[^.a-z0-9]/g, '');
+    res.setHeader('Cache-Control', 'private, max-age=600');
+    return res.redirect(302, cloudDeliveryUrl(cu.public_id, ext, cu.resource_type));
+  }
 
   const local = path.join(UPLOAD_DIR, name);
   if (!fs.existsSync(local)) {
