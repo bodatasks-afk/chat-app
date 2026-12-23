@@ -951,3 +951,6 @@ html[data-skin="d"] .modal__card{background:linear-gradient(160deg,rgba(17,20,52
 html[data-skin="d"][data-theme="light"] .modal__card{background:linear-gradient(160deg,#fff,#F8F5FF) !important;border-color:rgba(124,92,255,.14);color:#1E1638}
 html[data-skin="d"] .toast{background:linear-gradient(120deg,rgba(17,20,52,.98),rgba(10,14,39,.98));border:1px solid rgba(255,255,255,.16);color:#F5F2FF;box-shadow:0 14px 30px rgba(3,6,26,.5)}
 html[data-skin="d"][data-theme="light"] .toast{background:linear-gradient(120deg,#fff,#F7F4FF);border:1px solid rgba(124,92,255,.16);color:#241A45;box-shadow:0 12px 26px rgba(91,33,182,.16)}
+.pill--role{background:rgba(124,92,255,.14);color:#5B21B6;border:1px solid rgba(124,92,255,.22)}
+html[data-skin="d"] .pill--role{background:linear-gradient(120deg,rgba(139,92,246,.42),rgba(34,211,238,.34));color:#F2EFFF;border:1px solid rgba(255,255,255,.20)}
+html[data-skin="d"][data-theme="light"] .pill--role{background:linear-gradient(120deg,#F3EDFF,#E6F7FF);color:#5B21B6;border:1px solid rgba(124,92,255,.20)}

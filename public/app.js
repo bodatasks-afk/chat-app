@@ -1331,7 +1331,7 @@
         api('/api/admin/users?q=' + encodeURIComponent($('#us-q').value.trim())).then(function (r) {
           $('#us-list').innerHTML = '<table class="tbl"><tr><th>الاسم</th><th>اليوزر</th><th>البريد</th><th>الحالة</th><th></th></tr>' +
             r.users.map(function (u) {
-              return '<tr><td>' + esc(u.name) + (u.role === 'admin' ? ' <span class="pill pill--on">أدمن</span>' : '') + '</td>' +
+              return '<tr><td>' + esc(u.name) + (u.role === 'admin' ? ' <span class="pill pill--role">أدمن</span>' : '') + '</td>' +
                 '<td style="color:var(--muted)">@' + esc(u.username) + '</td>' +
                 '<td style="color:var(--muted);font-size:12.5px">' + esc(u.email || '—') + '</td>' +
                 '<td>' + (u.banned ? '<span class="pill pill--off">محظور</span>' : '<span class="pill pill--on">نشط</span>') + '</td>' +
@@ -1359,7 +1359,7 @@
             '<div style="flex:1;min-width:0"><div style="font-weight:700;font-size:16px">' + esc(u.name) + '</div>' +
             '<div style="color:var(--muted);font-size:12.5px">@' + esc(u.username) + (u.email ? ' • ' + esc(u.email) : ' • مفيش بريد') + '</div></div>' +
             (u.banned ? '<span class="pill pill--off">محظور</span>' : '<span class="pill pill--on">نشط</span>') +
-            (u.role === 'admin' ? '<span class="pill">أدمن</span>' : u.role === 'moderator' ? '<span class="pill">مشرف</span>' : '') + '</div>' +
+            (u.role === 'admin' ? '<span class="pill pill--role">أدمن</span>' : u.role === 'moderator' ? '<span class="pill pill--role">مشرف</span>' : '') + '</div>' +
             '<div class="grid" style="margin-top:12px">' +
               '<div class="stat"><b>' + st.messages + '</b><span>رسالة</span></div>' +
               '<div class="stat"><b>' + st.files + '</b><span>مرفق</span></div>' +
