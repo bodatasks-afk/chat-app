@@ -61,6 +61,19 @@ class Api {
   Future<Map<String, dynamic>> login(String username, String password) =>
       post('/api/login', {'username': username, 'password': password});
 
+  Future<Map<String, dynamic>> register({
+    required String username,
+    required String password,
+    String name = '',
+    String email = '',
+  }) =>
+      post('/api/register', {
+        'username': username,
+        'password': password,
+        'name': name,
+        'email': email,
+      });
+
   Future<Map<String, dynamic>> me() => get('/api/me');
 
   Future<void> logout() async {

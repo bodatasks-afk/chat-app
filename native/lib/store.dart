@@ -145,6 +145,40 @@ class AppState extends ChangeNotifier {
     }
   }
 
+  Future<void> register({
+    required String username,
+    required String password,
+    String name = '',
+    String email = '',
+  }) async {
+    busy = true;
+    error = null;
+    notifyListeners();
+    try {
+      final res = await api.register(
+        username: username,
+        password: password,
+        name: name,
+        email: email,
+      );
+      final token = (res['token'] ?? '').toString();
+      final u = res['user'];
+      if (token.isEmpty || u is! Map) throw ApiError(400, 'رد غير متوقع من السيرفر');
+      api.token = token;
+      await _storage.write(key: 'token', value: token);
+      user = AppUser.fromJson(Map<String, dynamic>.from(u));
+      _listen();
+      await loadChats();
+      unawaited(initPush(api));
+    } catch (e) {
+      error = e.toString();
+      rethrow;
+    } finally {
+      busy = false;
+      notifyListeners();
+    }
+  }
+
   Future<void> logout() async {
     await api.logout();
     socket.close();
