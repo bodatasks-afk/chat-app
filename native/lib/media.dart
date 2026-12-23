@@ -18,6 +18,7 @@ class ChatImage extends StatelessWidget {
         child: Image.network(
           url,
           width: 220,
+          cacheWidth: (220 * MediaQuery.devicePixelRatioOf(context)).round(),
           fit: BoxFit.cover,
           loadingBuilder: (context, child, progress) {
             if (progress == null) return child;

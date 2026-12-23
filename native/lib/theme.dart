@@ -280,7 +280,13 @@ class GradientAvatar extends StatelessWidget {
           ),
         ],
         image: imageUrl != null
-            ? DecorationImage(image: NetworkImage(imageUrl!), fit: BoxFit.cover)
+            ? DecorationImage(
+                image: ResizeImage(
+                  NetworkImage(imageUrl!),
+                  width: (size * 3).round(),
+                ),
+                fit: BoxFit.cover,
+              )
             : null,
       ),
       alignment: Alignment.center,
