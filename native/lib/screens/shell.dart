@@ -29,7 +29,7 @@ class _HomeShellState extends State<HomeShell> {
           bottom: false,
           child: IndexedStack(
             index: _index,
-            children: const [
+            children: [
               ChatsScreen(embedded: true),
               CreateTab(),
               ChatsScreen(embedded: true, onlyGroups: true),

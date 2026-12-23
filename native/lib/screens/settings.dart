@@ -5,7 +5,8 @@ import '../store.dart';
 import '../theme.dart';
 
 class SettingsScreen extends StatelessWidget {
-  SettingsScreen({super.key});
+  final bool embedded;
+  const SettingsScreen({super.key, this.embedded = false});
 
   Future<void> _setLevel(BuildContext context, int chatId, String level) async {
     final app = context.read<AppState>();
@@ -21,19 +22,17 @@ class SettingsScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final app = context.watch<AppState>();
-    return Scaffold(
-      body: AuroraBackground(
-        child: SafeArea(
-          child: Column(
+    final content = Column(
             children: [
               Padding(
                 padding: EdgeInsets.fromLTRB(6, 6, 14, 6),
                 child: Row(
                   children: [
-                    IconButton(
-                      icon: Icon(Icons.arrow_back_rounded, color: kInk),
-                      onPressed: () => Navigator.of(context).maybePop(),
-                    ),
+                    if (!embedded)
+                      IconButton(
+                        icon: Icon(Icons.arrow_back_rounded, color: kInk),
+                        onPressed: () => Navigator.of(context).maybePop(),
+                      ),
                     Text('الإعدادات',
                         style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: kInk)),
                   ],
@@ -130,9 +129,8 @@ class SettingsScreen extends StatelessWidget {
                     ),
                   ],
                 ),
-              ),
-            ],
-          );
+              ],
+            );
     if (embedded) return content;
     return Scaffold(body: AuroraBackground(child: SafeArea(child: content)));
   }

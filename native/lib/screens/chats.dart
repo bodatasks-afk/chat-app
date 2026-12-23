@@ -11,7 +11,9 @@ import 'settings.dart';
 import 'profile.dart';
 
 class ChatsScreen extends StatefulWidget {
-  ChatsScreen({super.key});
+  final bool embedded;
+  final bool onlyGroups;
+  const ChatsScreen({super.key, this.embedded = false, this.onlyGroups = false});
 
   @override
   State<ChatsScreen> createState() => _ChatsScreenState();

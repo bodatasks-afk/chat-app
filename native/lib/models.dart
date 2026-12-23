@@ -138,7 +138,7 @@ class Chat {
     this.muted = false,
     this.lastMessage,
     this.other,
-    this.members = [],
+    this.members = const [],
   });
 
   bool get isGroup => type != 'direct';
