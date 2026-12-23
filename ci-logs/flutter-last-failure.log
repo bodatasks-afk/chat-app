@@ -1,0 +1,6 @@
+# Flutter build failure
+run: https://github.com/bodatasks-afk/chat-app/actions/runs/51442394775
+commit: 81ecc4d07e5af89d4b336b88cdffd19274d57b12
+
+## analyze/build output
+see the job log; the step that failed is above
