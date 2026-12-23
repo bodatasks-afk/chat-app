@@ -1900,8 +1900,8 @@
       (isGroup ? '<button class="row" id="cs-members">الأعضاء والإدارة</button>' : '') +
       (canManage ? '<button class="row" id="cs-info">تعديل بيانات الجروب</button>' : '') +
       '<button class="row" id="cs-export">تصدير المحادثة</button>' +
-      (isGroup ? '<button class="row row--danger" id="cs-leave">🚪 مغادرة الجروب</button>'
-               : '<button class="row row--danger" id="cs-block">🚫 ' + (S.chatBlocked ? 'إلغاء الحظر' : 'حظر المستخدم') + '</button>'));
+      (isGroup ? '<button class="row row--danger" id="cs-leave">مغادرة الجروب</button>'
+               : '<button class="row row--danger" id="cs-block">' + (S.chatBlocked ? 'إلغاء الحظر' : 'حظر المستخدم') + '</button>'));
     var save = function (r) { S.chat = r.chat; updateChat(r.chat); loadChats(); };
     $$('#cs-notify button').forEach(function (b) {
       b.onclick = function () {
