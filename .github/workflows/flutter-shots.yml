@@ -30,8 +30,20 @@ jobs:
       - name: Build web (demo data only)
         working-directory: native
         run: |
-          flutter pub get
-          flutter build web --release --dart-define=DEMO=true
+          set -o pipefail
+          {
+            flutter pub get
+            flutter analyze --no-fatal-infos --no-fatal-warnings
+            flutter build web --release --dart-define=DEMO=true
+          } 2>&1 | tee /tmp/build.log
+
+      - name: Publish build log
+        if: always()
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: native-ci-logs
+          name: CI logs
+          files: /tmp/build.log
 
       - name: Serve build
         working-directory: native/build/web
