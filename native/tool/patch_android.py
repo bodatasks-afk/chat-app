@@ -30,6 +30,7 @@ def patch_gradle():
             '            keyPassword = System.getenv("KEY_PASSWORD") ?: ""\n'
             '        }'
         )
+        src = src.replace('minSdk = flutter.minSdkVersion', 'minSdk = 23')
         if 'signingConfig = signingConfigs.getByName("debug")' not in src:
             fail('KTS signing line not found in build.gradle.kts')
         src = src.replace('signingConfig = signingConfigs.getByName("debug")', block)
@@ -45,6 +46,7 @@ def patch_gradle():
             '            keyPassword System.getenv("KEY_PASSWORD")\n'
             '        }'
         )
+        src = src.replace('minSdkVersion flutter.minSdkVersion', 'minSdkVersion 23')
         if 'signingConfig signingConfigs.debug' not in src:
             fail('Groovy signing line not found in build.gradle')
         src = src.replace('signingConfig signingConfigs.debug', block)
