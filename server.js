@@ -1008,12 +1008,89 @@ function pushTo(userId, payload) {
   }
 }
 
+/* ---------------- cloudinary ---------------- */
+const CLD = {
+  cloud: process.env.CLOUDINARY_CLOUD_NAME || '',
+  key: process.env.CLOUDINARY_API_KEY || '',
+  secret: process.env.CLOUDINARY_API_SECRET || ''
+};
+function cloudReady() { return !!(CLD.cloud && CLD.key && CLD.secret); }
+async function cloudUpload(buf, filename, mime, publicId) {
+  const ts = Math.floor(Date.now() / 1000);
+  const params = { public_id: publicId, timestamp: ts, overwrite: 'false' };
+  const toSign = Object.keys(params).sort().map((k) => k + '=' + params[k]).join('&');
+  const sig = crypto.createHash('sha1').update(toSign + CLD.secret).digest('hex');
+  const fd = new FormData();
+  fd.append('file', new Blob([buf], { type: mime || 'application/octet-stream' }), filename);
+  fd.append('api_key', CLD.key);
+  for (const k of Object.keys(params)) fd.append(k, String(params[k]));
+  fd.append('signature', sig);
+  const r = await fetch('https://api.cloudinary.com/v1_1/' + CLD.cloud + '/auto/upload', { method: 'POST', body: fd });
+  let j = {};
+  try { j = await r.json(); } catch (e) {}
+  if (!r.ok) throw new Error('cloudinary ' + r.status + ' ' + ((j.error && j.error.message) || 'upload failed'));
+  return j;
+}
+async function cloudFetchBytes(url) {
+  const r = await fetch(url);
+  if (!r.ok) return { ok: false, status: r.status };
+  const b = Buffer.from(await r.arrayBuffer());
+  return { ok: true, buf: b };
+}
+
 /* ---------------- admin ---------------- */
 /* schema check (admin only): confirms the additive columns/indexes are present on the live db */
 app.get('/api/admin/schema', requireAuth, requireAdmin, (req, res) => {
   const cols = (t) => { try { return db.prepare('PRAGMA table_info(' + t + ')').all().map((c) => c.name); } catch (e) { return []; } };
   const idx = (t) => { try { return db.prepare('PRAGMA index_list(' + t + ')').all().map((c) => c.name); } catch (e) { return []; } };
   res.json({ messages: cols('messages'), games: cols('games'), messagesIdx: idx('messages'), gamesIdx: idx('games') });
+});
+/* attachments -> cloudinary: batched, verified, originals left untouched */
+app.post('/api/admin/cloudinary', requireAuth, requireAdmin, async (req, res) => {
+  if (!cloudReady()) return res.status(400).json({ error: 'cloudinary env missing' });
+  const op = String(req.body.op || 'scan');
+  const pending = db.prepare("SELECT id, chat_id, file_url, file_name, file_size, mime FROM messages WHERE file_url IS NOT NULL AND file_public_id IS NULL ORDER BY id").all();
+  const total = db.prepare('SELECT COUNT(*) c FROM messages WHERE file_url IS NOT NULL').get().c;
+  const done = db.prepare('SELECT COUNT(*) c FROM messages WHERE file_public_id IS NOT NULL').get().c;
+  if (op === 'scan') {
+    return res.json({ cloud: CLD.cloud, total, done, pending: pending.length, rows: pending.map((r) => ({ id: r.id, name: r.file_name, size: r.file_size, mime: r.mime, url: r.file_url })) });
+  }
+  if (op !== 'run') return res.status(400).json({ error: 'bad op' });
+  const limit = Math.max(1, Math.min(Number(req.body.limit) || 5, 20));
+  const out = [];
+  for (const row of pending.slice(0, limit)) {
+    const name = String(row.file_url).split('/').pop();
+    let buf = null;
+    try { buf = await blobGet('media/' + name); } catch (e) {}
+    if (!buf) { try { buf = fs.readFileSync(path.join(UPLOAD_DIR, name)); } catch (e) {} }
+    if (!buf) { out.push({ id: row.id, name, error: 'original missing' }); continue; }
+    const sha = crypto.createHash('sha256').update(buf).digest('hex');
+    try {
+      const up = await cloudUpload(buf, name, row.mime, 'chatapp/' + name.replace(/\.[^.]+$/, ''));
+      let readable = false;
+      let shaMatch = false;
+      let how = '';
+      try {
+        const got = await cloudFetchBytes(up.secure_url);
+        if (got.ok) {
+          readable = got.buf.length > 0;
+          shaMatch = crypto.createHash('sha256').update(got.buf).digest('hex') === sha;
+          how = 'download http ' + 200 + (shaMatch ? ' sha256 match' : ' sha256 differs (re-encoded on delivery)');
+        } else { how = 'download http ' + got.status; }
+      } catch (e) { how = 'download error ' + e.message; }
+      const bytesMatch = Number(up.bytes) === buf.length;
+      const verified = readable && bytesMatch;
+      how = how + '; stored bytes ' + up.bytes + ' vs original ' + buf.length + (bytesMatch ? ' match' : ' MISMATCH');
+      if (!verified) { out.push({ id: row.id, name, sha256: sha, public_id: up.public_id, url: up.secure_url, verified: false, how }); continue; }
+      db.prepare('UPDATE messages SET file_public_id = ?, file_secure_url = ? WHERE id = ?').run(up.public_id, up.secure_url, row.id);
+      dirty = true;
+      out.push({ id: row.id, name, bytes: buf.length, sha256: sha, shaMatch, public_id: up.public_id, url: up.secure_url, verified: true, how });
+    } catch (e) {
+      out.push({ id: row.id, name, error: e.message });
+    }
+  }
+  const after = db.prepare('SELECT COUNT(*) c FROM messages WHERE file_public_id IS NOT NULL').get().c;
+  res.json({ cloud: CLD.cloud, total, doneBefore: done, doneAfter: after, pendingBefore: pending.length, results: out });
 });
 app.get('/api/admin/stats', requireAuth, requireAdmin, (req, res) => {
   const day = 24 * 60 * 60 * 1000;
