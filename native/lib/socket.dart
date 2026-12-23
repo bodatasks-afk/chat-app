@@ -48,7 +48,7 @@ class SocketService {
         cancelOnError: true,
       );
       _ping?.cancel();
-      _ping = Timer.periodic(const Duration(seconds: 25), (_) {
+      _ping = Timer.periodic(Duration(seconds: 25), (_) {
         try {
           ch.sink.add(jsonEncode({'type': 'ping'}));
         } catch (_) {}

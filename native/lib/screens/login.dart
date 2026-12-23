@@ -5,7 +5,7 @@ import '../store.dart';
 import '../theme.dart';
 
 class LoginScreen extends StatefulWidget {
-  const LoginScreen({super.key});
+  LoginScreen({super.key});
 
   @override
   State<LoginScreen> createState() => _LoginScreenState();
@@ -29,7 +29,7 @@ class _LoginScreenState extends State<LoginScreen> {
     final p = _pass.text;
     if (u.isEmpty || p.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('اكتب اسم المستخدم والباسورد')),
+        SnackBar(content: Text('اكتب اسم المستخدم والباسورد')),
       );
       return;
     }
@@ -49,11 +49,11 @@ class _LoginScreenState extends State<LoginScreen> {
         child: SafeArea(
           child: Center(
             child: SingleChildScrollView(
-              padding: const EdgeInsets.all(20),
+              padding: EdgeInsets.all(20),
               child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 390),
+                constraints: BoxConstraints(maxWidth: 390),
                 child: GlassPanel(
-                  padding: const EdgeInsets.fromLTRB(22, 26, 22, 22),
+                  padding: EdgeInsets.fromLTRB(22, 26, 22, 22),
                   radius: 26,
                   blur: 22,
                   child: Column(
@@ -66,60 +66,60 @@ class _LoginScreenState extends State<LoginScreen> {
                           height: 60,
                           decoration: BoxDecoration(
                             borderRadius: BorderRadius.circular(18),
-                            gradient: const LinearGradient(
+                            gradient: LinearGradient(
                               begin: Alignment.topLeft,
                               end: Alignment.bottomRight,
                               colors: kBrandGradient,
                             ),
-                            boxShadow: const [
+                            boxShadow: [
                               BoxShadow(color: Color(0x8C7C5CFF), blurRadius: 26, offset: Offset(0, 10)),
                             ],
                           ),
-                          child: const Icon(Icons.forum_rounded, size: 32, color: Colors.white),
+                          child: Icon(Icons.forum_rounded, size: 32, color: Colors.white),
                         ),
                       ),
-                      const SizedBox(height: 14),
+                      SizedBox(height: 14),
                       Center(
                         child: GradientText(
                           app.appName,
-                          style: const TextStyle(fontSize: 25, fontWeight: FontWeight.w800),
+                          style: TextStyle(fontSize: 25, fontWeight: FontWeight.w800),
                         ),
                       ),
-                      const SizedBox(height: 4),
-                      const Center(
+                      SizedBox(height: 4),
+                      Center(
                         child: Text(
                           'سجل دخول بحسابك',
                           style: TextStyle(color: kMuted, fontSize: 13.5),
                         ),
                       ),
-                      const SizedBox(height: 24),
+                      SizedBox(height: 24),
                       TextField(
                         controller: _user,
                         textInputAction: TextInputAction.next,
-                        style: const TextStyle(color: kInk),
-                        autofillHints: const [AutofillHints.username],
+                        style: TextStyle(color: kInk),
+                        autofillHints: [AutofillHints.username],
                         decoration: glassInput(hint: 'اسم المستخدم'),
                       ),
-                      const SizedBox(height: 12),
+                      SizedBox(height: 12),
                       TextField(
                         controller: _pass,
                         obscureText: _hidden,
-                        style: const TextStyle(color: kInk),
-                        autofillHints: const [AutofillHints.password],
+                        style: TextStyle(color: kInk),
+                        autofillHints: [AutofillHints.password],
                         onSubmitted: (_) => _submit(),
                         decoration: glassInput(
                           hint: 'الباسورد',
                           suffix: IconButton(
                             icon: Icon(
                               _hidden ? Icons.visibility_off : Icons.visibility,
-                              color: const Color(0xFF9A93C4),
+                              color: Color(0xFF9A93C4),
                               size: 20,
                             ),
                             onPressed: () => setState(() => _hidden = !_hidden),
                           ),
                         ),
                       ),
-                      const SizedBox(height: 22),
+                      SizedBox(height: 22),
                       GradientButton(
                         label: 'دخول',
                         busy: app.busy,

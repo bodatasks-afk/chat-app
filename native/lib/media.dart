@@ -7,7 +7,7 @@ import 'theme.dart';
 class ChatImage extends StatelessWidget {
   final MessageFile file;
   final String url;
-  const ChatImage({super.key, required this.file, required this.url});
+  ChatImage({super.key, required this.file, required this.url});
 
   @override
   Widget build(BuildContext context) {
@@ -24,9 +24,9 @@ class ChatImage extends StatelessWidget {
             return Container(
               width: 220,
               height: 150,
-              color: const Color(0x1AFFFFFF),
+              color: Color(0x1AFFFFFF),
               alignment: Alignment.center,
-              child: const SizedBox(
+              child: SizedBox(
                 width: 22,
                 height: 22,
                 child: CircularProgressIndicator(strokeWidth: 2),
@@ -36,9 +36,9 @@ class ChatImage extends StatelessWidget {
           errorBuilder: (context, error, stack) => Container(
             width: 220,
             height: 120,
-            color: const Color(0x1AFFFFFF),
+            color: Color(0x1AFFFFFF),
             alignment: Alignment.center,
-            child: const Icon(Icons.broken_image_outlined, color: Colors.white38),
+            child: Icon(Icons.broken_image_outlined, color: Colors.white38),
           ),
         ),
       ),
@@ -60,7 +60,7 @@ class ChatImage extends StatelessWidget {
 
 class ChatVideo extends StatefulWidget {
   final String url;
-  const ChatVideo({super.key, required this.url});
+  ChatVideo({super.key, required this.url});
 
   @override
   State<ChatVideo> createState() => _ChatVideoState();
@@ -94,9 +94,9 @@ class _ChatVideoState extends State<ChatVideo> {
       return Container(
         width: 220,
         height: 140,
-        decoration: BoxDecoration(color: const Color(0x1AFFFFFF), borderRadius: BorderRadius.circular(12)),
+        decoration: BoxDecoration(color: Color(0x1AFFFFFF), borderRadius: BorderRadius.circular(12)),
         alignment: Alignment.center,
-        child: const SizedBox(
+        child: SizedBox(
           width: 22,
           height: 22,
           child: CircularProgressIndicator(strokeWidth: 2),
@@ -122,8 +122,8 @@ class _ChatVideoState extends State<ChatVideo> {
                   child: Container(
                     width: 48,
                     height: 48,
-                    decoration: const BoxDecoration(color: Colors.black54, shape: BoxShape.circle),
-                    child: const Icon(Icons.play_arrow_rounded, size: 30),
+                    decoration: BoxDecoration(color: Colors.black54, shape: BoxShape.circle),
+                    child: Icon(Icons.play_arrow_rounded, size: 30),
                   ),
                 )
               else
@@ -131,7 +131,7 @@ class _ChatVideoState extends State<ChatVideo> {
                   bottom: 4,
                   left: 4,
                   child: IconButton(
-                    icon: const Icon(Icons.pause_circle_filled, size: 28, color: Colors.white70),
+                    icon: Icon(Icons.pause_circle_filled, size: 28, color: Colors.white70),
                     onPressed: () {
                       c.pause();
                       setState(() {});
@@ -148,7 +148,7 @@ class _ChatVideoState extends State<ChatVideo> {
 
 class ChatAudio extends StatefulWidget {
   final String url;
-  const ChatAudio({super.key, required this.url});
+  ChatAudio({super.key, required this.url});
 
   @override
   State<ChatAudio> createState() => _ChatAudioState();
@@ -192,7 +192,7 @@ class _ChatAudioState extends State<ChatAudio> {
             setState(() {});
           },
         ),
-        const Text('رسالة صوتية', style: TextStyle(fontSize: 13.5)),
+        Text('رسالة صوتية', style: TextStyle(fontSize: 13.5)),
       ],
     );
   }
@@ -200,7 +200,7 @@ class _ChatAudioState extends State<ChatAudio> {
 
 class ChatFileTile extends StatelessWidget {
   final MessageFile file;
-  const ChatFileTile({super.key, required this.file});
+  ChatFileTile({super.key, required this.file});
 
   String get _size {
     final s = file.size;
@@ -215,8 +215,8 @@ class ChatFileTile extends StatelessWidget {
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        const Icon(Icons.insert_drive_file_outlined, size: 30),
-        const SizedBox(width: 8),
+        Icon(Icons.insert_drive_file_outlined, size: 30),
+        SizedBox(width: 8),
         Flexible(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -226,9 +226,9 @@ class ChatFileTile extends StatelessWidget {
                 file.name ?? 'ملف',
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
-                style: const TextStyle(fontSize: 13.5),
+                style: TextStyle(fontSize: 13.5),
               ),
-              Text(_size, style: const TextStyle(fontSize: 11, color: Colors.white54)),
+              Text(_size, style: TextStyle(fontSize: 11, color: Colors.white54)),
             ],
           ),
         ),

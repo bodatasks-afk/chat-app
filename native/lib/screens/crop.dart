@@ -9,7 +9,7 @@ import '../theme.dart';
 /// قص الصورة لمربع قبل الرفع — نفس فكرة خطوة القص في الموقع.
 class CropScreen extends StatefulWidget {
   final Uint8List bytes;
-  const CropScreen({super.key, required this.bytes});
+  CropScreen({super.key, required this.bytes});
 
   @override
   State<CropScreen> createState() => _CropScreenState();
@@ -47,25 +47,25 @@ class _CropScreenState extends State<CropScreen> {
   Widget build(BuildContext context) {
     final side = MediaQuery.of(context).size.width;
     return Scaffold(
-      backgroundColor: const Color(0xFF06081A),
+      backgroundColor: Color(0xFF06081A),
       body: SafeArea(
         child: Column(
           children: [
             Padding(
-              padding: const EdgeInsets.fromLTRB(8, 6, 8, 10),
+              padding: EdgeInsets.fromLTRB(8, 6, 8, 10),
               child: Row(
                 children: [
                   TextButton(
                     onPressed: () => Navigator.of(context).pop<Uint8List>(null),
-                    child: const Text('إلغاء', style: TextStyle(color: kMuted)),
+                    child: Text('إلغاء', style: TextStyle(color: kMuted)),
                   ),
-                  const Spacer(),
-                  const Text('ظبط الصورة',
+                  Spacer(),
+                  Text('ظبط الصورة',
                       style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: kInk)),
-                  const Spacer(),
+                  Spacer(),
                   TextButton(
                     onPressed: _working ? null : _confirm,
-                    child: const Text('تم', style: TextStyle(color: Color(0xFFC4B5FD))),
+                    child: Text('تم', style: TextStyle(color: Color(0xFFC4B5FD))),
                   ),
                 ],
               ),
@@ -93,7 +93,7 @@ class _CropScreenState extends State<CropScreen> {
                 ),
               ),
             ),
-            const Padding(
+            Padding(
               padding: EdgeInsets.all(14),
               child: Text(
                 'اسحب وقرّب الصورة جوه المربع',

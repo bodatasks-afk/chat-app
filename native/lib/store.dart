@@ -1,10 +1,11 @@
 import 'dart:async';
 
-import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import 'api.dart';
 import 'demo.dart';
+import 'theme.dart';
 import 'models.dart';
 import 'push.dart';
 import 'socket.dart';
@@ -12,9 +13,11 @@ import 'socket.dart';
 class AppState extends ChangeNotifier {
   final Api api = Api();
   final SocketService socket = SocketService();
-  final FlutterSecureStorage _storage = const FlutterSecureStorage();
+  final FlutterSecureStorage _storage = FlutterSecureStorage();
 
   bool ready = false;
+  bool darkMode = true;
+  Color brand = kBrandFallback;
   bool busy = false;
   String? error;
   String appName = 'محادثات';
@@ -47,6 +50,8 @@ class AppState extends ChangeNotifier {
       ready = true;
       final q = Uri.base.queryParameters;
       final screen = q['screen'] ?? '';
+      if (q['theme'] == 'light') darkMode = false;
+      applyPalette(darkMode ? AppPalette.dark(brand) : AppPalette.light(brand));
       if (screen != 'login') {
         user = demoMe();
         chats = demoChats();
@@ -63,6 +68,8 @@ class AppState extends ChangeNotifier {
       final cfg = await api.config();
       final name = (cfg['appName'] ?? '').toString().trim();
       if (name.isNotEmpty) appName = name;
+      final b = _parseColor((cfg['brand'] ?? '').toString());
+      if (b != null) brand = b;
       final icon = (cfg['icon'] ?? '').toString().trim();
       if (icon.isNotEmpty) appIcon = icon;
     } catch (_) {}
@@ -82,7 +89,25 @@ class AppState extends ChangeNotifier {
         await _storage.delete(key: 'token');
       }
     }
+    final savedTheme = await _storage.read(key: 'theme');
+    if (savedTheme == 'light') darkMode = false;
+    applyPalette(darkMode ? AppPalette.dark(brand) : AppPalette.light(brand));
     ready = true;
+    notifyListeners();
+  }
+
+  static Color? _parseColor(String v) {
+    final s = v.trim().replaceFirst('#', '');
+    if (s.length != 6) return null;
+    final n = int.tryParse(s, radix: 16);
+    if (n == null) return null;
+    return Color(0xFF000000 | n);
+  }
+
+  Future<void> setDarkMode(bool dark) async {
+    darkMode = dark;
+    applyPalette(dark ? AppPalette.dark(brand) : AppPalette.light(brand));
+    await _storage.write(key: 'theme', value: dark ? 'dark' : 'light');
     notifyListeners();
   }
 
@@ -364,7 +389,7 @@ class AppState extends ChangeNotifier {
     switch (type) {
       case 'hello':
       case 'presence':
-        final list = (e['online'] as List?) ?? const [];
+        final list = (e['online'] as List?) ?? [];
         online = list.map((x) => (x as num).toInt()).toSet();
         notifyListeners();
         break;

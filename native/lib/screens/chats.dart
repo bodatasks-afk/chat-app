@@ -11,7 +11,7 @@ import 'settings.dart';
 import 'profile.dart';
 
 class ChatsScreen extends StatefulWidget {
-  const ChatsScreen({super.key});
+  ChatsScreen({super.key});
 
   @override
   State<ChatsScreen> createState() => _ChatsScreenState();
@@ -33,7 +33,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
         if (chat.isNotEmpty && chat.first.muted) return;
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            duration: const Duration(seconds: 3),
+            duration: Duration(seconds: 3),
             content: Text('$title: ${m.preview}',
                 maxLines: 1, overflow: TextOverflow.ellipsis),
             action: SnackBarAction(
@@ -69,18 +69,15 @@ class _ChatsScreenState extends State<ChatsScreen> {
   @override
   Widget build(BuildContext context) {
     final app = context.watch<AppState>();
+    var base = widget.onlyGroups ? app.chats.where((c) => c.isGroup).toList() : app.chats;
     final chats = _q.trim().isEmpty
-        ? app.chats
-        : app.chats.where((c) => c.title.toLowerCase().contains(_q.trim().toLowerCase())).toList();
+        ? base
+        : base.where((c) => c.title.toLowerCase().contains(_q.trim().toLowerCase())).toList();
 
-    return Scaffold(
-      body: AuroraBackground(
-        child: SafeArea(
-          bottom: false,
-          child: Column(
+    final content = Column(
             children: [
               Padding(
-                padding: const EdgeInsets.fromLTRB(16, 16, 16, 10),
+                padding: EdgeInsets.fromLTRB(16, 16, 16, 10),
                 child: Row(
                   children: [
                     Expanded(
@@ -89,7 +86,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
                         children: [
                           GradientText(
                             app.appName,
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: 26,
                               fontWeight: FontWeight.w800,
                               letterSpacing: -0.6,
@@ -98,7 +95,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
                           Text(
                             app.user == null ? '' : '@${app.user!.username}',
                             textDirection: TextDirection.ltr,
-                            style: const TextStyle(fontSize: 11.5, color: kMuted),
+                            style: TextStyle(fontSize: 11.5, color: kMuted),
                           ),
                         ],
                       ),
@@ -107,16 +104,16 @@ class _ChatsScreenState extends State<ChatsScreen> {
                       icon: Icons.settings_outlined,
                       tooltip: 'الإعدادات',
                       onPressed: () => Navigator.of(context).push(
-                        MaterialPageRoute(builder: (_) => const SettingsScreen()),
+                        MaterialPageRoute(builder: (_) => SettingsScreen()),
                       ),
                     ),
-                    const SizedBox(width: 8),
+                    SizedBox(width: 8),
                     GlassIconButton(
                       icon: Icons.refresh_rounded,
                       tooltip: 'تحديث',
                       onPressed: app.loadChats,
                     ),
-                    const SizedBox(width: 8),
+                    SizedBox(width: 8),
                     GestureDetector(
                       onTap: () => Navigator.of(context).push(
                         MaterialPageRoute(builder: (_) => ProfileScreen(user: app.user!)),
@@ -132,13 +129,13 @@ class _ChatsScreenState extends State<ChatsScreen> {
                 ),
               ),
               Padding(
-                padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                padding: EdgeInsets.fromLTRB(16, 0, 16, 12),
                 child: TextField(
-                  style: const TextStyle(color: kInk, fontSize: 14),
+                  style: TextStyle(color: kInk, fontSize: 14),
                   onChanged: (v) => setState(() => _q = v),
                   decoration: glassInput(
                     hint: 'ابحث في المحادثات',
-                    suffix: const Icon(Icons.search, size: 20, color: Color(0xFF9A93C4)),
+                    suffix: Icon(Icons.search, size: 20, color: Color(0xFF9A93C4)),
                   ),
                 ),
               ),
@@ -151,25 +148,25 @@ class _ChatsScreenState extends State<ChatsScreen> {
                             SizedBox(height: MediaQuery.of(context).size.height * 0.22),
                             Center(
                               child: app.loadingChats
-                                  ? const CircularProgressIndicator()
-                                  : const Text('مفيش محادثات لسه',
+                                  ? CircularProgressIndicator()
+                                  : Text('مفيش محادثات لسه',
                                       style: TextStyle(color: kMuted)),
                             ),
                           ],
                         )
                       : ListView.separated(
-                          padding: const EdgeInsets.fromLTRB(12, 0, 12, 20),
+                          padding: EdgeInsets.fromLTRB(12, 0, 12, 20),
                           itemCount: chats.length,
-                          separatorBuilder: (_, __) => const SizedBox(height: 10),
+                          separatorBuilder: (_, __) => SizedBox(height: 10),
                           itemBuilder: (context, i) => _row(context, app, chats[i], i),
                         ),
                 ),
               ),
             ],
-          ),
-        ),
-      ),
-    );
+          );
+
+    if (widget.embedded) return content;
+    return Scaffold(body: AuroraBackground(child: SafeArea(bottom: false, child: content)));
   }
 
   Widget _row(BuildContext context, AppState app, Chat c, int index) {
@@ -196,7 +193,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
             );
           },
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+            padding: EdgeInsets.symmetric(horizontal: 12, vertical: 12),
             child: Row(
               children: [
                 Stack(
@@ -215,15 +212,15 @@ class _ChatsScreenState extends State<ChatsScreen> {
                           width: 13,
                           height: 13,
                           decoration: BoxDecoration(
-                            color: const Color(0xFF34D399),
+                            color: Color(0xFF34D399),
                             shape: BoxShape.circle,
-                            border: Border.all(color: const Color(0xFF0A0E27), width: 2),
+                            border: Border.all(color: Color(0xFF0A0E27), width: 2),
                           ),
                         ),
                       ),
                   ],
                 ),
-                const SizedBox(width: 12),
+                SizedBox(width: 12),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -235,21 +232,21 @@ class _ChatsScreenState extends State<ChatsScreen> {
                               c.title,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
+                              style: TextStyle(
                                 fontWeight: FontWeight.w600,
                                 fontSize: 14.5,
                                 color: Color(0xFFF7F5FF),
                               ),
                             ),
                           ),
-                          const SizedBox(width: 8),
+                          SizedBox(width: 8),
                           Text(
                             _time(last?.createdAt ?? c.updatedAt),
-                            style: const TextStyle(fontSize: 11, color: kMuted),
+                            style: TextStyle(fontSize: 11, color: kMuted),
                           ),
                         ],
                       ),
-                      const SizedBox(height: 3),
+                      SizedBox(height: 3),
                       Row(
                         children: [
                           Expanded(
@@ -264,12 +261,12 @@ class _ChatsScreenState extends State<ChatsScreen> {
                             ),
                           ),
                           if (c.muted)
-                            const Padding(
+                            Padding(
                               padding: EdgeInsets.only(left: 4),
                               child: Icon(Icons.volume_off, size: 15, color: kMuted),
                             ),
                           if (c.unread > 0) ...[
-                            const SizedBox(width: 6),
+                            SizedBox(width: 6),
                             UnreadBadge(count: c.unread),
                           ],
                         ],

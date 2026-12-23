@@ -10,7 +10,7 @@ import 'theme.dart';
 class GameCard extends StatelessWidget {
   final int gameId;
   final bool mine;
-  const GameCard({super.key, required this.gameId, this.mine = false});
+  GameCard({super.key, required this.gameId, this.mine = false});
 
   @override
   Widget build(BuildContext context) {
@@ -28,27 +28,27 @@ class GameCard extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           children: [
             Icon(icon, size: 18, color: Colors.white),
-            const SizedBox(width: 6),
-            Text(title, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
+            SizedBox(width: 6),
+            Text(title, style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
           ],
         ),
-        const SizedBox(height: 2),
+        SizedBox(height: 2),
         Text(
           _statusLabel(status),
           style: TextStyle(fontSize: 11.5, color: Colors.white.withValues(alpha: 0.75)),
         ),
-        const SizedBox(height: 8),
+        SizedBox(height: 8),
         GestureDetector(
           onTap: () => Navigator.of(context).push(
             MaterialPageRoute(builder: (_) => GameScreen(gameId: gameId)),
           ),
           child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+            padding: EdgeInsets.symmetric(horizontal: 12, vertical: 7),
             decoration: BoxDecoration(
               color: Colors.white.withValues(alpha: 0.18),
               borderRadius: BorderRadius.circular(10),
             ),
-            child: const Text('افتح اللعبة', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700)),
+            child: Text('افتح اللعبة', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700)),
           ),
         ),
       ],
@@ -81,7 +81,7 @@ class GameCard extends StatelessWidget {
 
 class GameScreen extends StatefulWidget {
   final int gameId;
-  const GameScreen({super.key, required this.gameId});
+  GameScreen({super.key, required this.gameId});
 
   @override
   State<GameScreen> createState() => _GameScreenState();
@@ -101,7 +101,7 @@ class _GameScreenState extends State<GameScreen> {
         await context.read<AppState>().loadGame(widget.gameId);
       } catch (_) {}
     });
-    _tick = Timer.periodic(const Duration(seconds: 1), (_) {
+    _tick = Timer.periodic(Duration(seconds: 1), (_) {
       if (mounted) setState(() {});
     });
   }
@@ -124,7 +124,7 @@ class _GameScreenState extends State<GameScreen> {
   int get _me => context.read<AppState>().user?.id ?? 0;
 
   bool get _joined {
-    final players = (_state['players'] as List?) ?? const [];
+    final players = (_state['players'] as List?) ?? [];
     return players.any((p) => p is Map && (p['id'] as num?)?.toInt() == _me);
   }
 
@@ -162,25 +162,25 @@ class _GameScreenState extends State<GameScreen> {
           child: Column(
             children: [
               Padding(
-                padding: const EdgeInsets.fromLTRB(8, 6, 14, 6),
+                padding: EdgeInsets.fromLTRB(8, 6, 14, 6),
                 child: Row(
                   children: [
                     IconButton(
-                      icon: const Icon(Icons.arrow_back_rounded, color: kInk),
+                      icon: Icon(Icons.arrow_back_rounded, color: kInk),
                       onPressed: () => Navigator.of(context).maybePop(),
                     ),
                     Text(
                       kind == 'xo' ? 'تيك تاك تو' : 'ستوب',
-                      style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: kInk),
+                      style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: kInk),
                     ),
                   ],
                 ),
               ),
               Expanded(
                 child: g == null
-                    ? const Center(child: CircularProgressIndicator())
+                    ? Center(child: CircularProgressIndicator())
                     : SingleChildScrollView(
-                        padding: const EdgeInsets.fromLTRB(14, 4, 14, 20),
+                        padding: EdgeInsets.fromLTRB(14, 4, 14, 20),
                         child: kind == 'xo'
                             ? _xo(st, status)
                             : _categories(st, status),
@@ -195,7 +195,7 @@ class _GameScreenState extends State<GameScreen> {
 
   Widget _xo(Map<String, dynamic> st, String status) {
     final board = ((st['board'] as List?) ?? List.filled(9, null));
-    final players = (st['players'] as List?) ?? const [];
+    final players = (st['players'] as List?) ?? [];
     final mySymbol = players
         .whereType<Map>()
         .where((p) => (p['id'] as num?)?.toInt() == _me)
@@ -212,9 +212,9 @@ class _GameScreenState extends State<GameScreen> {
               : (status == 'won'
                   ? 'الفايز: ${_winnerName(st)}'
                   : (status == 'draw' ? 'تعادل' : (myTurn ? 'دورك' : 'دور الخصم'))),
-          style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: kInk),
+          style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: kInk),
         ),
-        const SizedBox(height: 16),
+        SizedBox(height: 16),
         if (status == 'waiting')
           GradientButton(
             label: 'انضم للعبة',
@@ -228,7 +228,7 @@ class _GameScreenState extends State<GameScreen> {
               crossAxisCount: 3,
               mainAxisSpacing: 10,
               crossAxisSpacing: 10,
-              physics: const NeverScrollableScrollPhysics(),
+              physics: NeverScrollableScrollPhysics(),
               children: List.generate(9, (i) {
                 final v = board.length > i ? board[i]?.toString() : null;
                 return GestureDetector(
@@ -241,13 +241,13 @@ class _GameScreenState extends State<GameScreen> {
                     decoration: glassDecoration(radius: 18),
                     alignment: Alignment.center,
                     child: v == null || v.isEmpty
-                        ? const SizedBox()
+                        ? SizedBox()
                         : Text(
                             v,
                             style: TextStyle(
                               fontSize: 40,
                               fontWeight: FontWeight.w800,
-                              color: v == mySymbol ? const Color(0xFF67E8F9) : const Color(0xFFF9A8D4),
+                              color: v == mySymbol ? Color(0xFF67E8F9) : Color(0xFFF9A8D4),
                             ),
                           ),
                   ),
@@ -255,12 +255,12 @@ class _GameScreenState extends State<GameScreen> {
               }),
             ),
           ),
-        const SizedBox(height: 14),
+        SizedBox(height: 14),
         if (status == 'won' || status == 'draw')
           Text(
             'النتيجة النهائية: ${players.map((p) => p is Map ? '${p['name']} (${p['symbol']})' : '').join(' • ')}',
             textAlign: TextAlign.center,
-            style: const TextStyle(fontSize: 12.5, color: kMuted),
+            style: TextStyle(fontSize: 12.5, color: kMuted),
           ),
       ],
     );
@@ -268,7 +268,7 @@ class _GameScreenState extends State<GameScreen> {
 
   String _winnerName(Map<String, dynamic> st) {
     final winner = st['winner'];
-    final players = (st['players'] as List?) ?? const [];
+    final players = (st['players'] as List?) ?? [];
     for (final p in players) {
       if (p is Map && p['symbol'] == winner) return (p['name'] ?? '').toString();
     }
@@ -276,18 +276,18 @@ class _GameScreenState extends State<GameScreen> {
   }
 
   Widget _categories(Map<String, dynamic> st, String status) {
-    final cats = ((st['categories'] as List?) ?? const []).map((e) => e.toString()).toList();
+    final cats = ((st['categories'] as List?) ?? []).map((e) => e.toString()).toList();
     final letter = (st['letter'] ?? '').toString();
-    final players = (st['players'] as List?) ?? const [];
-    final scores = (st['scores'] as Map?) ?? const {};
+    final players = (st['players'] as List?) ?? [];
+    final scores = (st['scores'] as Map?) ?? {};
 
     if (status == 'waiting') {
       return Column(
         children: [
-          Text('الحرف: $letter', style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: kInk)),
-          const SizedBox(height: 8),
-          const Text('مستنية حد ينضم عشان نبدأ', style: TextStyle(color: kMuted)),
-          const SizedBox(height: 16),
+          Text('الحرف: $letter', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: kInk)),
+          SizedBox(height: 8),
+          Text('مستنية حد ينضم عشان نبدأ', style: TextStyle(color: kMuted)),
+          SizedBox(height: 16),
           GradientButton(
             label: 'انضم للعبة',
             busy: _busy,
@@ -298,7 +298,7 @@ class _GameScreenState extends State<GameScreen> {
     }
 
     if (status == 'answering') {
-      final answers = (st['answers'] as Map?) ?? const {};
+      final answers = (st['answers'] as Map?) ?? {};
       final submitted = answers.containsKey(_me);
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -311,25 +311,25 @@ class _GameScreenState extends State<GameScreen> {
                 alignment: Alignment.center,
                 decoration: glassDecoration(radius: 18),
                 child: Text(letter,
-                    style: const TextStyle(fontSize: 26, fontWeight: FontWeight.w800, color: kInk)),
+                    style: TextStyle(fontSize: 26, fontWeight: FontWeight.w800, color: kInk)),
               ),
-              const SizedBox(width: 12),
+              SizedBox(width: 12),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text('الجولة ${st['round']} من ${st['maxRounds']}',
-                        style: const TextStyle(fontSize: 13.5, color: kMuted)),
+                        style: TextStyle(fontSize: 13.5, color: kMuted)),
                     Text('الوقت ${_clock((st['endsAt'] as num?)?.toInt() ?? 0)}',
-                        style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: kInk)),
+                        style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: kInk)),
                   ],
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 14),
+          SizedBox(height: 14),
           if (submitted)
-            const Padding(
+            Padding(
               padding: EdgeInsets.symmetric(vertical: 20),
               child: Text('استلمنا إجاباتك، مستنيين التاني',
                   textAlign: TextAlign.center, style: TextStyle(color: kMuted)),
@@ -338,12 +338,12 @@ class _GameScreenState extends State<GameScreen> {
             for (final c in cats) ...[
               TextField(
                 controller: _answers.putIfAbsent(c, () => TextEditingController()),
-                style: const TextStyle(color: kInk),
+                style: TextStyle(color: kInk),
                 decoration: glassInput(hint: c),
               ),
-              const SizedBox(height: 10),
+              SizedBox(height: 10),
             ],
-            const SizedBox(height: 4),
+            SizedBox(height: 4),
             Row(
               children: [
                 Expanded(
@@ -354,16 +354,16 @@ class _GameScreenState extends State<GameScreen> {
                     onPressed: () => _submit(cats, stop: true),
                   ),
                 ),
-                const SizedBox(width: 10),
+                SizedBox(width: 10),
                 Expanded(
                   child: OutlinedButton(
                     style: OutlinedButton.styleFrom(
-                      minimumSize: const Size.fromHeight(46),
+                      minimumSize: Size.fromHeight(46),
                       side: BorderSide(color: Colors.white.withValues(alpha: 0.25)),
                       foregroundColor: kInk,
                     ),
                     onPressed: _busy ? null : () => _submit(cats, stop: false),
-                    child: const Text('تسليم'),
+                    child: Text('تسليم'),
                   ),
                 ),
               ],
@@ -374,28 +374,28 @@ class _GameScreenState extends State<GameScreen> {
     }
 
     if (status == 'review') {
-      final answers = (st['answers'] as Map?) ?? const {};
+      final answers = (st['answers'] as Map?) ?? {};
       final other = players
           .whereType<Map>()
           .where((p) => (p['id'] as num?)?.toInt() != _me)
           .toList();
       final otherId = other.isEmpty ? null : (other.first['id'] as num?)?.toInt();
-      final otherAnswers = otherId == null ? const {} : ((answers['$otherId'] as Map?) ?? const {});
-      final reviews = (st['reviews'] as Map?) ?? const {};
+      final otherAnswers = otherId == null ? {} : ((answers['$otherId'] as Map?) ?? {});
+      final reviews = (st['reviews'] as Map?) ?? {};
       final already = reviews.containsKey(_me);
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Text('راجع إجابات ${other.isEmpty ? 'الخصم' : other.first['name']}',
-              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: kInk)),
-          const SizedBox(height: 4),
+              style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: kInk)),
+          SizedBox(height: 4),
           Text('الوقت ${_clock((st['reviewEndsAt'] as num?)?.toInt() ?? 0)}',
-              style: const TextStyle(fontSize: 13, color: kMuted)),
-          const SizedBox(height: 12),
+              style: TextStyle(fontSize: 13, color: kMuted)),
+          SizedBox(height: 12),
           for (final c in cats)
             Container(
-              margin: const EdgeInsets.only(bottom: 10),
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+              margin: EdgeInsets.only(bottom: 10),
+              padding: EdgeInsets.symmetric(horizontal: 12, vertical: 6),
               decoration: glassDecoration(radius: 14),
               child: Row(
                 children: [
@@ -403,12 +403,12 @@ class _GameScreenState extends State<GameScreen> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(c, style: const TextStyle(fontSize: 11.5, color: kMuted)),
+                        Text(c, style: TextStyle(fontSize: 11.5, color: kMuted)),
                         Text(
                           (otherAnswers[c] ?? '').toString().isEmpty
                               ? '—'
                               : (otherAnswers[c] ?? '').toString(),
-                          style: const TextStyle(fontSize: 14.5, color: kInk),
+                          style: TextStyle(fontSize: 14.5, color: kInk),
                         ),
                       ],
                     ),
@@ -437,35 +437,35 @@ class _GameScreenState extends State<GameScreen> {
     }
 
     // scoring / done
-    final last = (st['lastRound'] as Map?) ?? const {};
-    final detail = (last['detail'] as Map?) ?? const {};
+    final last = (st['lastRound'] as Map?) ?? {};
+    final detail = (last['detail'] as Map?) ?? {};
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Text(status == 'done' ? 'اللعبة خلصت' : 'نتيجة الجولة ${st['round']}',
-            style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: kInk)),
-        const SizedBox(height: 10),
+            style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: kInk)),
+        SizedBox(height: 10),
         for (final p in players.whereType<Map>())
           Padding(
-            padding: const EdgeInsets.only(bottom: 4),
+            padding: EdgeInsets.only(bottom: 4),
             child: Text('${p['name']}: ${scores['${p['id']}'] ?? 0} نقطة',
-                style: const TextStyle(fontSize: 14, color: kInk)),
+                style: TextStyle(fontSize: 14, color: kInk)),
           ),
-        const SizedBox(height: 12),
+        SizedBox(height: 12),
         for (final c in cats)
           if (detail[c] is Map)
             Container(
-              margin: const EdgeInsets.only(bottom: 8),
-              padding: const EdgeInsets.all(10),
+              margin: EdgeInsets.only(bottom: 8),
+              padding: EdgeInsets.all(10),
               decoration: glassDecoration(radius: 14),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(c, style: const TextStyle(fontSize: 11.5, color: kMuted)),
+                  Text(c, style: TextStyle(fontSize: 11.5, color: kMuted)),
                   for (final entry in (detail[c] as Map).entries)
                     Text(
                       '${entry.value['answer']} — ${entry.value['score']} نقطة',
-                      style: const TextStyle(fontSize: 13.5, color: kInk),
+                      style: TextStyle(fontSize: 13.5, color: kInk),
                     ),
                 ],
               ),

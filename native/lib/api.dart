@@ -14,7 +14,7 @@ class ApiError implements Exception {
 }
 
 class Api {
-  static const String defaultBase = 'https://chat-app-bp6i.onrender.com';
+  static String defaultBase = 'https://chat-app-bp6i.onrender.com';
 
   String base = defaultBase;
   String? token;
@@ -45,14 +45,14 @@ class Api {
   }
 
   Future<Map<String, dynamic>> get(String path, {Map<String, String>? query}) async {
-    final r = await http.get(_uri(path, query), headers: headers).timeout(const Duration(seconds: 30));
+    final r = await http.get(_uri(path, query), headers: headers).timeout(Duration(seconds: 30));
     return _decode(r);
   }
 
   Future<Map<String, dynamic>> post(String path, [Object? body]) async {
     final r = await http
         .post(_uri(path), headers: headers, body: jsonEncode(body ?? <String, dynamic>{}))
-        .timeout(const Duration(seconds: 30));
+        .timeout(Duration(seconds: 30));
     return _decode(r);
   }
 
@@ -71,7 +71,7 @@ class Api {
 
   Future<List<Chat>> chats() async {
     final d = await get('/api/chats');
-    final list = (d['chats'] as List?) ?? const [];
+    final list = (d['chats'] as List?) ?? [];
     return list
         .whereType<Map>()
         .map((e) => Chat.fromJson(Map<String, dynamic>.from(e)))
@@ -82,7 +82,7 @@ class Api {
     final q = <String, String>{'limit': '$limit'};
     if (before != null && before > 0) q['before'] = '$before';
     final d = await get('/api/chats/$chatId/messages', query: q);
-    final list = (d['messages'] as List?) ?? const [];
+    final list = (d['messages'] as List?) ?? [];
     return list
         .whereType<Map>()
         .map((e) => Message.fromJson(Map<String, dynamic>.from(e)))
@@ -128,7 +128,7 @@ class Api {
       req.headers['Authorization'] = 'Bearer $token';
     }
     req.files.add(await http.MultipartFile.fromPath('file', filePath, filename: filename));
-    final streamed = await req.send().timeout(const Duration(minutes: 3));
+    final streamed = await req.send().timeout(Duration(minutes: 3));
     final res = await http.Response.fromStream(streamed);
     return _decode(res);
   }
@@ -139,9 +139,24 @@ class Api {
       req.headers['Authorization'] = 'Bearer $token';
     }
     req.files.add(http.MultipartFile.fromBytes('file', bytes, filename: filename));
-    final streamed = await req.send().timeout(const Duration(minutes: 3));
+    final streamed = await req.send().timeout(Duration(minutes: 3));
     final res = await http.Response.fromStream(streamed);
     return _decode(res);
+  }
+
+  Future<List<AppUser>> users({String q = ''}) async {
+    final d = await get('/api/users', query: q.isEmpty ? null : {'q': q});
+    final list = (d['users'] as List?) ?? const [];
+    return list.whereType<Map>().map((e) => AppUser.fromJson(Map<String, dynamic>.from(e))).toList();
+  }
+
+  Future<Chat> createGroup(String title, List<int> memberIds) async {
+    final d = await post('/api/chats', {
+      'type': 'group',
+      'title': title,
+      'memberIds': memberIds,
+    });
+    return Chat.fromJson(Map<String, dynamic>.from(d['chat'] as Map));
   }
 
   Future<Chat> openDirect(int userId) async {

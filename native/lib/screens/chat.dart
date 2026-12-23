@@ -15,7 +15,7 @@ import 'profile.dart';
 
 class ChatScreen extends StatefulWidget {
   final Chat chat;
-  const ChatScreen({super.key, required this.chat});
+  ChatScreen({super.key, required this.chat});
 
   @override
   State<ChatScreen> createState() => _ChatScreenState();
@@ -55,7 +55,7 @@ class _ChatScreenState extends State<ChatScreen> {
       app.sendTyping(true);
     }
     _typingTimer?.cancel();
-    _typingTimer = Timer(const Duration(seconds: 3), () {
+    _typingTimer = Timer(Duration(seconds: 3), () {
       if (_sentTyping) {
         _sentTyping = false;
         app.sendTyping(false);
@@ -75,7 +75,7 @@ class _ChatScreenState extends State<ChatScreen> {
     await app.sendText(value);
     if (_scroll.hasClients) {
       _scroll.animateTo(0,
-          duration: const Duration(milliseconds: 200), curve: Curves.easeOut);
+          duration: Duration(milliseconds: 200), curve: Curves.easeOut);
     }
   }
 
@@ -90,25 +90,25 @@ class _ChatScreenState extends State<ChatScreen> {
       context: context,
       backgroundColor: Colors.transparent,
       builder: (_) => Container(
-        margin: const EdgeInsets.all(12),
+        margin: EdgeInsets.all(12),
         decoration: glassDecoration(radius: 24),
         child: SafeArea(
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
               ListTile(
-                leading: const Icon(Icons.photo_library_outlined, color: kInk),
-                title: const Text('من المعرض', style: TextStyle(color: kInk)),
+                leading: Icon(Icons.photo_library_outlined, color: kInk),
+                title: Text('من المعرض', style: TextStyle(color: kInk)),
                 onTap: () => Navigator.pop(context, 'gallery'),
               ),
               ListTile(
-                leading: const Icon(Icons.photo_camera_outlined, color: kInk),
-                title: const Text('كاميرا', style: TextStyle(color: kInk)),
+                leading: Icon(Icons.photo_camera_outlined, color: kInk),
+                title: Text('كاميرا', style: TextStyle(color: kInk)),
                 onTap: () => Navigator.pop(context, 'camera'),
               ),
               ListTile(
-                leading: const Icon(Icons.attach_file, color: kInk),
-                title: const Text('ملف', style: TextStyle(color: kInk)),
+                leading: Icon(Icons.attach_file, color: kInk),
+                title: Text('ملف', style: TextStyle(color: kInk)),
                 onTap: () => Navigator.pop(context, 'file'),
               ),
             ],
@@ -158,7 +158,7 @@ class _ChatScreenState extends State<ChatScreen> {
         fileUrl: (up['url'] ?? '').toString(),
         fileName: (up['name'] ?? name).toString(),
       );
-      if (_scroll.hasClients) _scroll.animateTo(0, duration: const Duration(milliseconds: 200), curve: Curves.easeOut);
+      if (_scroll.hasClients) _scroll.animateTo(0, duration: Duration(milliseconds: 200), curve: Curves.easeOut);
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('الرفع فشل: $e')));
@@ -190,15 +190,15 @@ class _ChatScreenState extends State<ChatScreen> {
                 child: BackdropFilter(
                   filter: ImageFilter.blur(sigmaX: 22, sigmaY: 22),
                   child: Container(
-                    padding: const EdgeInsets.fromLTRB(6, 8, 12, 8),
+                    padding: EdgeInsets.fromLTRB(6, 8, 12, 8),
                     decoration: BoxDecoration(
-                      color: const Color(0x8C0A0E27),
+                      color: Color(0x8C0A0E27),
                       border: Border(bottom: BorderSide(color: Colors.white.withValues(alpha: 0.1))),
                     ),
                     child: Row(
                       children: [
                         IconButton(
-                          icon: const Icon(Icons.arrow_back_rounded, color: kInk),
+                          icon: Icon(Icons.arrow_back_rounded, color: kInk),
                           onPressed: () => Navigator.of(context).maybePop(),
                         ),
                         GestureDetector(
@@ -211,14 +211,14 @@ class _ChatScreenState extends State<ChatScreen> {
                                 size: 38,
                                 seed: chat.id,
                               ),
-                              const SizedBox(width: 10),
+                              SizedBox(width: 10),
                               Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
                                   Text(
                                     chat.title,
-                                    style: const TextStyle(
+                                    style: TextStyle(
                                       fontSize: 15.5,
                                       fontWeight: FontWeight.w700,
                                       color: Color(0xFFF7F5FF),
@@ -229,8 +229,8 @@ class _ChatScreenState extends State<ChatScreen> {
                                     style: TextStyle(
                                       fontSize: 11.5,
                                       color: typingName != null && typingName.isNotEmpty
-                                          ? const Color(0xFFC4B5FD)
-                                          : (isOnline ? const Color(0xFF34D399) : kMuted),
+                                          ? Color(0xFFC4B5FD)
+                                          : (isOnline ? Color(0xFF34D399) : kMuted),
                                     ),
                                   ),
                                 ],
@@ -238,10 +238,10 @@ class _ChatScreenState extends State<ChatScreen> {
                             ],
                           ),
                         ),
-                        const Spacer(),
+                        Spacer(),
                         PopupMenuButton<String>(
-                          icon: const Icon(Icons.sports_esports_outlined, color: kInk),
-                          color: const Color(0xFF141833),
+                          icon: Icon(Icons.sports_esports_outlined, color: kInk),
+                          color: Color(0xFF141833),
                           onSelected: (kind) async {
                             try {
                               final g = await app.startGame(kind);
@@ -256,7 +256,7 @@ class _ChatScreenState extends State<ChatScreen> {
                                   .showSnackBar(SnackBar(content: Text('$e')));
                             }
                           },
-                          itemBuilder: (_) => const [
+                          itemBuilder: (_) => [
                             PopupMenuItem(
                               value: 'xo',
                               child: Text('تيك تاك تو', style: TextStyle(color: kInk)),
@@ -274,13 +274,13 @@ class _ChatScreenState extends State<ChatScreen> {
               ),
               Expanded(
                 child: app.loadingMessages
-                    ? const Center(child: CircularProgressIndicator())
+                    ? Center(child: CircularProgressIndicator())
                     : msgs.isEmpty
-                        ? const Center(child: Text('ابدأ الكلام', style: TextStyle(color: kMuted)))
+                        ? Center(child: Text('ابدأ الكلام', style: TextStyle(color: kMuted)))
                         : ListView.builder(
                             controller: _scroll,
                             reverse: true,
-                            padding: const EdgeInsets.fromLTRB(12, 12, 12, 8),
+                            padding: EdgeInsets.fromLTRB(12, 12, 12, 8),
                             itemCount: msgs.length,
                             itemBuilder: (context, i) {
                               final index = msgs.length - 1 - i;
@@ -289,7 +289,7 @@ class _ChatScreenState extends State<ChatScreen> {
                               return Dismissible(
                                 key: ValueKey('msg-${m.id}'),
                                 direction: DismissDirection.horizontal,
-                                dismissThresholds: const {
+                                dismissThresholds: {
                                   DismissDirection.startToEnd: 0.22,
                                   DismissDirection.endToStart: 0.22,
                                 },
@@ -309,9 +309,9 @@ class _ChatScreenState extends State<ChatScreen> {
                 child: BackdropFilter(
                   filter: ImageFilter.blur(sigmaX: 22, sigmaY: 22),
                   child: Container(
-                    padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
+                    padding: EdgeInsets.fromLTRB(10, 8, 10, 8),
                     decoration: BoxDecoration(
-                      color: const Color(0x9E0A0E27),
+                      color: Color(0x9E0A0E27),
                       border: Border(top: BorderSide(color: Colors.white.withValues(alpha: 0.1))),
                     ),
                     child: SafeArea(
@@ -324,20 +324,20 @@ class _ChatScreenState extends State<ChatScreen> {
                             tooltip: 'إرفاق',
                             onPressed: _uploading ? null : _attach,
                           ),
-                          const SizedBox(width: 8),
+                          SizedBox(width: 8),
                           Expanded(
                             child: TextField(
                               controller: _text,
                               minLines: 1,
                               maxLines: 5,
-                              style: const TextStyle(color: kInk, fontSize: 14.5),
+                              style: TextStyle(color: kInk, fontSize: 14.5),
                               textInputAction: TextInputAction.send,
                               onChanged: _onChanged,
                               onSubmitted: (_) => _send(),
                               decoration: glassInput(hint: 'اكتب رسالة'),
                             ),
                           ),
-                          const SizedBox(width: 8),
+                          SizedBox(width: 8),
                           GestureDetector(
                             onTap: _uploading ? null : _send,
                             child: Container(
@@ -345,22 +345,22 @@ class _ChatScreenState extends State<ChatScreen> {
                               height: 46,
                               decoration: BoxDecoration(
                                 borderRadius: BorderRadius.circular(16),
-                                gradient: const LinearGradient(
+                                gradient: LinearGradient(
                                   begin: Alignment.topLeft,
                                   end: Alignment.bottomRight,
                                   colors: kBrandGradient,
                                   stops: [0, 0.5, 1],
                                 ),
-                                boxShadow: const [
+                                boxShadow: [
                                   BoxShadow(color: Color(0x8C6366F1), blurRadius: 28, offset: Offset(0, 12)),
                                 ],
                               ),
                               child: _uploading
-                                  ? const Padding(
+                                  ? Padding(
                                       padding: EdgeInsets.all(13),
                                       child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
                                     )
-                                  : const Icon(Icons.send_rounded, size: 20, color: Colors.white),
+                                  : Icon(Icons.send_rounded, size: 20, color: Colors.white),
                             ),
                           ),
                         ],
@@ -379,8 +379,8 @@ class _ChatScreenState extends State<ChatScreen> {
   Widget _swipeBackground(Alignment align) {
     return Container(
       alignment: align,
-      padding: const EdgeInsets.symmetric(horizontal: 18),
-      child: const Icon(Icons.reply_rounded, color: Color(0xFFC4B5FD), size: 22),
+      padding: EdgeInsets.symmetric(horizontal: 18),
+      child: Icon(Icons.reply_rounded, color: Color(0xFFC4B5FD), size: 22),
     );
   }
 
@@ -391,17 +391,17 @@ class _ChatScreenState extends State<ChatScreen> {
             ? (m.body.isNotEmpty ? m.body : m.preview)
             : m.preview);
     return Container(
-      margin: const EdgeInsets.fromLTRB(10, 0, 10, 6),
-      padding: const EdgeInsets.fromLTRB(10, 8, 6, 8),
+      margin: EdgeInsets.fromLTRB(10, 0, 10, 6),
+      padding: EdgeInsets.fromLTRB(10, 8, 6, 8),
       decoration: BoxDecoration(
-        gradient: const LinearGradient(
+        gradient: LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
           colors: [Color(0x2EFFFFFF), Color(0x14FFFFFF)],
         ),
         borderRadius: BorderRadius.circular(14),
         border: Border(
-          right: const BorderSide(color: Color(0xFFA78BFA), width: 3),
+          right: BorderSide(color: Color(0xFFA78BFA), width: 3),
           top: BorderSide(color: Colors.white.withValues(alpha: 0.12)),
           bottom: BorderSide(color: Colors.white.withValues(alpha: 0.12)),
           left: BorderSide(color: Colors.white.withValues(alpha: 0.12)),
@@ -409,8 +409,8 @@ class _ChatScreenState extends State<ChatScreen> {
       ),
       child: Row(
         children: [
-          const Icon(Icons.reply_rounded, size: 18, color: Color(0xFFC4B5FD)),
-          const SizedBox(width: 8),
+          Icon(Icons.reply_rounded, size: 18, color: Color(0xFFC4B5FD)),
+          SizedBox(width: 8),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -418,7 +418,7 @@ class _ChatScreenState extends State<ChatScreen> {
               children: [
                 Text(
                   'رد على ${m.sender.name}',
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 11.5,
                     fontWeight: FontWeight.w700,
                     color: Color(0xFFC4B5FD),
@@ -428,13 +428,13 @@ class _ChatScreenState extends State<ChatScreen> {
                   label,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontSize: 12.5, color: kMuted),
+                  style: TextStyle(fontSize: 12.5, color: kMuted),
                 ),
               ],
             ),
           ),
           IconButton(
-            icon: const Icon(Icons.close, size: 18, color: kMuted),
+            icon: Icon(Icons.close, size: 18, color: kMuted),
             onPressed: () => app.setReply(null),
           ),
         ],
@@ -454,8 +454,8 @@ class _ChatScreenState extends State<ChatScreen> {
     final showName = !mine && chat.isGroup;
     final align = mine ? CrossAxisAlignment.end : CrossAxisAlignment.start;
     final radius = BorderRadius.only(
-      topLeft: const Radius.circular(20),
-      topRight: const Radius.circular(20),
+      topLeft: Radius.circular(20),
+      topRight: Radius.circular(20),
       bottomLeft: Radius.circular(mine ? 7 : 20),
       bottomRight: Radius.circular(mine ? 20 : 7),
     );
@@ -472,7 +472,7 @@ class _ChatScreenState extends State<ChatScreen> {
     } else if (m.type == 'game') {
       final gid = int.tryParse(m.body.trim());
       content = gid == null
-          ? const Text('لعبة')
+          ? Text('لعبة')
           : GameCard(gameId: gid, mine: mine);
     } else {
       content = Text(
@@ -480,23 +480,23 @@ class _ChatScreenState extends State<ChatScreen> {
         style: TextStyle(
           fontSize: 14.5,
           height: 1.6,
-          color: m.deleted ? Colors.white38 : (mine ? Colors.white : const Color(0xFFF5F2FF)),
+          color: m.deleted ? Colors.white38 : (mine ? Colors.white : Color(0xFFF5F2FF)),
           fontStyle: m.deleted ? FontStyle.italic : FontStyle.normal,
         ),
       );
     }
 
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 4),
+      padding: EdgeInsets.symmetric(vertical: 4),
       child: Column(
         crossAxisAlignment: align,
         children: [
           if (showName)
             Padding(
-              padding: const EdgeInsets.only(bottom: 3, right: 8, left: 8),
+              padding: EdgeInsets.only(bottom: 3, right: 8, left: 8),
               child: Text(
                 m.sender.name,
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 11.5,
                   fontWeight: FontWeight.w700,
                   color: Color(0xFFC4B5FD),
@@ -506,7 +506,7 @@ class _ChatScreenState extends State<ChatScreen> {
           ConstrainedBox(
             constraints: BoxConstraints(maxWidth: MediaQuery.of(context).size.width * 0.8),
             child: Container(
-              padding: const EdgeInsets.fromLTRB(13, 9, 13, 7),
+              padding: EdgeInsets.fromLTRB(13, 9, 13, 7),
               decoration: BoxDecoration(
                 borderRadius: radius,
                 gradient: LinearGradient(
@@ -514,23 +514,23 @@ class _ChatScreenState extends State<ChatScreen> {
                   end: Alignment.bottomRight,
                   colors: mine
                       ? kBrandGradient
-                      : const [Color(0x26FFFFFF), Color(0x0FFFFFFF)],
-                  stops: mine ? const [0, 0.48, 1] : const [0, 1],
+                      : [Color(0x26FFFFFF), Color(0x0FFFFFFF)],
+                  stops: mine ? [0, 0.48, 1] : [0, 1],
                 ),
                 border: Border.all(
                   color: mine ? Colors.transparent : Colors.white.withValues(alpha: 0.16),
                 ),
                 boxShadow: mine
-                    ? const [BoxShadow(color: Color(0x804F46E5), blurRadius: 36, offset: Offset(0, 16))]
-                    : const [BoxShadow(color: Color(0x5903061A), blurRadius: 26, offset: Offset(0, 10))],
+                    ? [BoxShadow(color: Color(0x804F46E5), blurRadius: 36, offset: Offset(0, 16))]
+                    : [BoxShadow(color: Color(0x5903061A), blurRadius: 26, offset: Offset(0, 10))],
               ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   if (m.reply != null)
                     Container(
-                      margin: const EdgeInsets.only(bottom: 6),
-                      padding: const EdgeInsets.all(6),
+                      margin: EdgeInsets.only(bottom: 6),
+                      padding: EdgeInsets.all(6),
                       decoration: BoxDecoration(
                         color: Colors.black.withValues(alpha: 0.22),
                         borderRadius: BorderRadius.circular(10),
@@ -539,17 +539,17 @@ class _ChatScreenState extends State<ChatScreen> {
                         '${m.reply!['senderName'] ?? ''}: ${m.reply!['body'] ?? ''}',
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(fontSize: 12, color: Colors.white70),
+                        style: TextStyle(fontSize: 12, color: Colors.white70),
                       ),
                     ),
                   content,
-                  const SizedBox(height: 3),
+                  SizedBox(height: 3),
                   Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       if (m.editedAt != null)
                         Padding(
-                          padding: const EdgeInsets.only(left: 4),
+                          padding: EdgeInsets.only(left: 4),
                           child: Text('معدّلة',
                               style: TextStyle(
                                   fontSize: 10, color: mine ? Colors.white70 : kMuted)),
@@ -560,7 +560,7 @@ class _ChatScreenState extends State<ChatScreen> {
                       ),
                       if (mine)
                         Padding(
-                          padding: const EdgeInsets.only(right: 4),
+                          padding: EdgeInsets.only(right: 4),
                           child: Icon(
                             m.pending
                                 ? Icons.schedule

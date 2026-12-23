@@ -138,7 +138,7 @@ class Chat {
     this.muted = false,
     this.lastMessage,
     this.other,
-    this.members = const [],
+    this.members = [],
   });
 
   bool get isGroup => type != 'direct';
@@ -154,7 +154,7 @@ class Chat {
       muted: j['muted'] == true,
       lastMessage: j['lastMessage'] is Map ? Message.fromJson(Map<String, dynamic>.from(j['lastMessage'] as Map)) : null,
       other: j['other'] is Map ? AppUser.fromJson(Map<String, dynamic>.from(j['other'] as Map)) : null,
-      members: (j['members'] as List? ?? const [])
+      members: (j['members'] as List? ?? [])
           .whereType<Map>()
           .map((e) => AppUser.fromJson(Map<String, dynamic>.from(e)))
           .toList(),
