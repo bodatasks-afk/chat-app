@@ -85,6 +85,43 @@ def patch_icons():
     print('icons copied')
 
 
+def patch_firebase():
+    cfg = os.path.join(APP, 'google-services.json')
+    if not os.path.exists(cfg):
+        print('no google-services.json, skipping firebase plugin')
+        return
+    import json as _json
+    with open(cfg, encoding='utf-8') as fh:
+        _json.load(fh)  # يرمي لو الملف مش JSON صالح
+
+    settings_kts = os.path.join(ANDROID, 'settings.gradle.kts')
+    settings_groovy = os.path.join(ANDROID, 'settings.gradle')
+    if os.path.exists(settings_kts):
+        src = open(settings_kts, encoding='utf-8').read()
+        if 'google-services' not in src:
+            src = src.replace('plugins {', 'plugins {\n    id("com.google.gms.google-services") version "4.4.2" apply false', 1)
+            open(settings_kts, 'w', encoding='utf-8').write(src)
+        app_file = os.path.join(APP, 'build.gradle.kts')
+        src = open(app_file, encoding='utf-8').read()
+        if 'google-services' not in src:
+            src = src.replace('plugins {', 'plugins {\n    id("com.google.gms.google-services")', 1)
+            open(app_file, 'w', encoding='utf-8').write(src)
+    elif os.path.exists(settings_groovy):
+        src = open(settings_groovy, encoding='utf-8').read()
+        if 'google-services' not in src:
+            src = src.replace('plugins {', "plugins {\n    id 'com.google.gms.google-services' version '4.4.2' apply false", 1)
+            open(settings_groovy, 'w', encoding='utf-8').write(src)
+        app_file = os.path.join(APP, 'build.gradle')
+        src = open(app_file, encoding='utf-8').read()
+        if 'google-services' not in src:
+            src = src.replace('plugins {', "plugins {\n    id 'com.google.gms.google-services'", 1)
+            open(app_file, 'w', encoding='utf-8').write(src)
+    else:
+        fail('no settings.gradle(.kts) found')
+    print('firebase gradle plugin applied')
+
+
 patch_gradle()
 patch_manifest()
 patch_icons()
+patch_firebase()
