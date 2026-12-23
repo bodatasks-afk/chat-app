@@ -88,11 +88,15 @@ class _CreateTabState extends State<CreateTab> {
     return Column(
       children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+          padding: const EdgeInsets.fromLTRB(16, 22, 16, 10),
           child: Align(
             alignment: Alignment.centerRight,
             child: GradientText('إنشاء',
-                style: const TextStyle(fontSize: 26, fontWeight: FontWeight.w800, letterSpacing: -0.6)),
+                style: const TextStyle(
+                    fontSize: 26,
+                    height: 1.35,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: -0.6)),
           ),
         ),
         Padding(
