@@ -7,6 +7,7 @@ import 'api.dart';
 import 'demo.dart';
 import 'theme.dart';
 import 'models.dart';
+import 'push.dart';
 import 'socket.dart';
 
 class AppState extends ChangeNotifier {
@@ -85,6 +86,7 @@ class AppState extends ChangeNotifier {
         if (u is Map) user = AppUser.fromJson(Map<String, dynamic>.from(u));
         _listen();
         await loadChats();
+        unawaited(initPush(api));
       } catch (_) {
         api.token = null;
         await _storage.delete(key: 'token');
@@ -133,6 +135,7 @@ class AppState extends ChangeNotifier {
       user = AppUser.fromJson(Map<String, dynamic>.from(u));
       _listen();
       await loadChats();
+      unawaited(initPush(api));
     } catch (e) {
       error = e.toString();
       rethrow;
@@ -166,6 +169,7 @@ class AppState extends ChangeNotifier {
       user = AppUser.fromJson(Map<String, dynamic>.from(u));
       _listen();
       await loadChats();
+      unawaited(initPush(api));
     } catch (e) {
       error = e.toString();
       rethrow;
