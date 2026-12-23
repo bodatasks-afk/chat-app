@@ -249,6 +249,7 @@ function migrate() {
   add("CREATE TABLE IF NOT EXISTS reactions(message_id INTEGER, user_id INTEGER, emoji TEXT, created_at INTEGER, PRIMARY KEY(message_id,user_id))");
   add("CREATE TABLE IF NOT EXISTS polls(id INTEGER PRIMARY KEY AUTOINCREMENT, chat_id INTEGER, message_id INTEGER, question TEXT, options TEXT, multi INTEGER DEFAULT 0, created_by INTEGER, created_at INTEGER)");
   add("CREATE TABLE IF NOT EXISTS poll_votes(poll_id INTEGER, user_id INTEGER, opt INTEGER, PRIMARY KEY(poll_id,user_id))");
+  add("CREATE TABLE IF NOT EXISTS games(id INTEGER PRIMARY KEY AUTOINCREMENT, chat_id INTEGER, kind TEXT, state TEXT, created_by INTEGER, created_at INTEGER, updated_at INTEGER)");
   add("CREATE TABLE IF NOT EXISTS scheduled(id INTEGER PRIMARY KEY AUTOINCREMENT, chat_id INTEGER, sender_id INTEGER, body TEXT, send_at INTEGER, sent INTEGER DEFAULT 0)");
   add("CREATE TABLE IF NOT EXISTS folders(id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER, name TEXT, emoji TEXT, chat_ids TEXT, created_at INTEGER)");
   add("CREATE TABLE IF NOT EXISTS admin_log(id INTEGER PRIMARY KEY AUTOINCREMENT, admin_id INTEGER, action TEXT, target TEXT, detail TEXT, created_at INTEGER)");
@@ -1264,6 +1265,185 @@ wss.on('connection', (ws, req) => {
   });
 });
 
+
+
+/* ================= الألعاب داخل المحادثة ================= */
+const XO_LINES = [[0,1,2],[3,4,5],[6,7,8],[0,3,6],[1,4,7],[2,5,8],[0,4,8],[2,4,6]];
+const GAME_LETTERS = ['أ','ب','ت','ج','ح','خ','د','ر','س','ش','ص','ط','ع','ف','ق','ك','ل','م','ن','هـ','و','ي'];
+const GAME_CATS = ['اسم', 'حيوان', 'نبات', 'جماد', 'بلاد'];
+
+function normAr(s) {
+  return String(s || '').trim().toLowerCase()
+    .replace(/[\u064B-\u0652\u0670\u0640]/g, '')
+    .replace(/[أإآٱ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه')
+    .replace(/\s+/g, ' ');
+}
+function gameOut(row) {
+  let state = {};
+  try { state = JSON.parse(row.state || '{}'); } catch (e) { state = {}; }
+  return { id: row.id, chatId: row.chat_id, kind: row.kind, state, createdBy: row.created_by, createdAt: row.created_at, updatedAt: row.updated_at };
+}
+function gameRow(id) { return db.prepare('SELECT * FROM games WHERE id = ?').get(id); }
+function saveGame(id, state) {
+  db.prepare('UPDATE games SET state = ?, updated_at = ? WHERE id = ?').run(JSON.stringify(state), nowMs(), id);
+  const row = gameRow(id);
+  const out = gameOut(row);
+  for (const uid of memberIds(row.chat_id)) emitTo([uid], { type: 'game', chatId: row.chat_id, game: out });
+  return out;
+}
+function xoWinner(board) {
+  for (const l of XO_LINES) {
+    const [a, b, c] = l;
+    if (board[a] && board[a] === board[b] && board[a] === board[c]) return { symbol: board[a], line: l };
+  }
+  return board.every(Boolean) ? { symbol: null, line: null } : null;
+}
+function newGameState(kind, userId, name) {
+  if (kind === 'xo') {
+    return { board: new Array(9).fill(null), players: [{ id: userId, name, symbol: 'X' }], turn: null, status: 'waiting', winner: null, line: null };
+  }
+  return {
+    letter: GAME_LETTERS[Math.floor(Math.random() * GAME_LETTERS.length)],
+    categories: GAME_CATS.slice(), round: 1, maxRounds: 3, endsAt: 0,
+    answers: {}, scores: { [userId]: 0 }, players: [{ id: userId, name }],
+    status: 'waiting', lastRound: null
+  };
+}
+function scoreRound(state) {
+  const norm = {};
+  for (const p of state.players) {
+    const a = state.answers[p.id] || {};
+    norm[p.id] = {};
+    for (const c of state.categories) norm[p.id][c] = normAr(a[c]);
+  }
+  const detail = {};
+  for (const c of state.categories) {
+    const [p1, p2] = state.players.map((p) => p.id);
+    const a1 = norm[p1] ? norm[p1][c] : '';
+    const a2 = p2 && norm[p2] ? norm[p2][c] : '';
+    const valid1 = a1 && a1.startsWith(normAr(state.letter));
+    const valid2 = a2 && a2.startsWith(normAr(state.letter));
+    let s1 = 0, s2 = 0;
+    if (valid1 && valid2 && a1 === a2) { s1 = 5; s2 = 5; }
+    else { if (valid1) s1 = 10; if (valid2) s2 = 10; }
+    state.scores[p1] = (state.scores[p1] || 0) + s1;
+    if (p2) state.scores[p2] = (state.scores[p2] || 0) + s2;
+    detail[c] = { [p1]: { answer: (state.answers[p1] || {})[c] || '', score: s1 }, [p2]: { answer: (state.answers[p2] || {})[c] || '', score: s2 } };
+  }
+  state.lastRound = { letter: state.letter, detail };
+  state.status = 'scoring';
+  state.endsAt = 0;
+  return state;
+}
+
+/* بدء لعبة */
+app.post('/api/chats/:id/games', requireAuth, (req, res) => {
+  const chatId = Number(req.params.id);
+  if (!isMember(chatId, req.user.id)) return res.status(403).json({ error: 'مش عضو في المحادثة' });
+  const kind = req.body.kind === 'categories' ? 'categories' : 'xo';
+  const t = nowMs();
+  const state = newGameState(kind, req.user.id, req.user.name);
+  const r = db.prepare('INSERT INTO games(chat_id,kind,state,created_by,created_at,updated_at) VALUES(?,?,?,?,?,?)')
+    .run(chatId, kind, JSON.stringify(state), req.user.id, t, t);
+  const id = Number(r.lastInsertRowid);
+  const msg = db.prepare('INSERT INTO messages(chat_id,sender_id,type,body,created_at) VALUES(?,?,?,?,?)')
+    .run(chatId, req.user.id, 'game', String(id), t);
+  const msgId = Number(msg.lastInsertRowid);
+  const out = messageOut(db.prepare('SELECT * FROM messages WHERE id = ?').get(msgId));
+  for (const uid of memberIds(chatId)) emitTo([uid], { type: 'message', chatId, message: out });
+  const g = gameOut(gameRow(id));
+  for (const uid of memberIds(chatId)) emitTo([uid], { type: 'game', chatId, game: g });
+  res.json({ game: g, message: out });
+});
+
+/* قراءة حالة لعبة (وتحسب انتهاء الوقت لو محتاج) */
+app.get('/api/games/:id', requireAuth, (req, res) => {
+  const row = gameRow(Number(req.params.id));
+  if (!row) return res.status(404).json({ error: 'اللعبة مش موجودة' });
+  if (!isMember(row.chat_id, req.user.id)) return res.status(403).json({ error: 'مش عضو' });
+  let g = gameOut(row);
+  const st = g.state;
+  if (g.kind === 'categories' && st.status === 'answering' && st.endsAt && nowMs() > st.endsAt) {
+    const scored = scoreRound(st);
+    g = saveGame(g.id, scored);
+  }
+  res.json({ game: g });
+});
+
+/* انضمام للعبة */
+app.post('/api/games/:id/join', requireAuth, (req, res) => {
+  const row = gameRow(Number(req.params.id));
+  if (!row) return res.status(404).json({ error: 'اللعبة مش موجودة' });
+  if (!isMember(row.chat_id, req.user.id)) return res.status(403).json({ error: 'مش عضو' });
+  const g = gameOut(row);
+  const st = g.state;
+  if (st.players.some((p) => p.id === req.user.id)) return res.json({ game: g });
+  if (st.players.length >= 2) return res.status(400).json({ error: 'اللعبة كاملة' });
+  if (g.kind === 'xo') {
+    st.players.push({ id: req.user.id, name: req.user.name, symbol: 'O' });
+    st.status = 'playing';
+    st.turn = st.players[0].id;
+  } else {
+    st.players.push({ id: req.user.id, name: req.user.name });
+    st.scores[req.user.id] = st.scores[req.user.id] || 0;
+    st.status = 'answering';
+    st.endsAt = nowMs() + 60000;
+  }
+  res.json({ game: saveGame(g.id, st) });
+});
+
+/* حركة / إجابة / جولة جديدة */
+app.post('/api/games/:id/move', requireAuth, (req, res) => {
+  const row = gameRow(Number(req.params.id));
+  if (!row) return res.status(404).json({ error: 'اللعبة مش موجودة' });
+  if (!isMember(row.chat_id, req.user.id)) return res.status(403).json({ error: 'مش عضو' });
+  const g = gameOut(row);
+  let st = g.state;
+  const action = String(req.body.action || 'move');
+
+  if (g.kind === 'xo') {
+    if (st.status !== 'playing') return res.status(400).json({ error: 'اللعبة مش شغالة' });
+    if (st.turn !== req.user.id) return res.status(400).json({ error: 'مش دورك' });
+    const i = Number(req.body.index);
+    if (!(i >= 0 && i <= 8)) return res.status(400).json({ error: 'مكان غلط' });
+    if (st.board[i]) return res.status(400).json({ error: 'المكان مشغول' });
+    const me = st.players.find((p) => p.id === req.user.id);
+    st.board[i] = me.symbol;
+    const w = xoWinner(st.board);
+    if (w) {
+      st.status = w.symbol ? 'won' : 'draw';
+      st.winner = w.symbol || null;
+      st.line = w.line || null;
+    } else {
+      st.turn = st.players.find((p) => p.id !== req.user.id).id;
+    }
+    return res.json({ game: saveGame(g.id, st) });
+  }
+
+  /* اسم حيوان نبات */
+  if (action === 'submit') {
+    if (st.status !== 'answering') return res.status(400).json({ error: 'الجولة مش مفتوحة' });
+    const answers = req.body.answers || {};
+    const mine = {};
+    for (const c of st.categories) mine[c] = clampStr(answers[c], 40);
+    st.answers[req.user.id] = mine;
+    const everyone = st.players.every((p) => st.answers[p.id]);
+    if (everyone) st = scoreRound(st);
+    return res.json({ game: saveGame(g.id, st) });
+  }
+  if (action === 'next') {
+    if (st.status !== 'scoring') return res.status(400).json({ error: 'لسه فيه حد ماسلمش' });
+    if (st.round >= st.maxRounds) { st.status = 'done'; return res.json({ game: saveGame(g.id, st) }); }
+    st.round += 1;
+    st.letter = GAME_LETTERS[Math.floor(Math.random() * GAME_LETTERS.length)];
+    st.answers = {};
+    st.status = 'answering';
+    st.endsAt = nowMs() + 60000;
+    st.lastRound = st.lastRound || null;
+    return res.json({ game: saveGame(g.id, st) });
+  }
+  res.status(400).json({ error: 'حركة غير معروفة' });
+});
 
 /* ================= دفعة المميزات ١ ================= */
 

@@ -418,6 +418,7 @@
     return api('/api/chats/' + id + '/messages').then(function (r) {
       S.chat = S.chats.find(function (c) { return c.id === Number(id); }) || null;
       setTimeout(function () { if (typeof flushPendingFiles === 'function') flushPendingFiles(); }, 400);
+      if (typeof loadChatGames === 'function') setTimeout(function () { loadChatGames(id); }, 500);
       if (!S.chat) {
         return api('/api/chats/' + id).then(function (rr) { S.chat = rr.chat; });
       }
@@ -510,6 +511,153 @@
     } catch (e) {}
   }
 
+
+  /* ---------- الألعاب داخل المحادثة ---------- */
+
+  function loadChatGames(chatId) {
+    var ids = (S.messages || []).filter(function (m) { return m.type === 'game'; }).map(function (m) { return Number(m.body); }).filter(Boolean);
+    ids.forEach(function (gid) {
+      api('/api/games/' + gid).then(function (r) { S.games = S.games || {}; S.games[gid] = r.game; renderMessages(); }).catch(function () {});
+    });
+  }
+
+  function gameState(id) { return (S.games && S.games[id]) || null; }
+  function gameCardHTML(m) {
+    var g = gameState(Number(m.body));
+    var title = g ? (g.kind === 'xo' ? 'إكس أو' : 'اسم حيوان نبات') : 'لعبة';
+    var sub = 'اضغط للعب';
+    if (g) {
+      var st = g.state || {};
+      if (st.status === 'waiting') sub = 'مستنية حد ينضم';
+      else if (st.status === 'playing') sub = 'دور ' + (playerName(g, st.turn) || 'حد');
+      else if (st.status === 'won') sub = 'كسب ' + (playerName(g, st.players.find(function (p) { return p.symbol === st.winner; })) || '');
+      else if (st.status === 'draw') sub = 'تعادل';
+      else if (st.status === 'answering') sub = 'الجولة ' + st.round + ' — حرف ' + st.letter;
+      else if (st.status === 'scoring') sub = 'النتيجة جاهزة';
+      else if (st.status === 'done') sub = 'خلصت';
+    }
+    return '<button class="gamecard" data-game="' + esc(String(m.body)) + '">' +
+      '<span class="gamecard__ico">' + (g && g.kind === 'xo' ? 'XO' : 'أ ب') + '</span>' +
+      '<span class="gamecard__body"><b>' + esc(title) + '</b><small>' + esc(sub) + '</small></span>' +
+      '<span class="gamecard__cta">العب</span></button>';
+  }
+  function playerName(g, id) {
+    var p = ((g && g.state && g.state.players) || []).find(function (x) { return x.id === id; });
+    return p ? p.name : '';
+  }
+
+  function gamesSheet() {
+    openSheet('<h3>ألعاب</h3>' +
+      '<button class="row" id="gm-xo">إكس أو (XO)</button>' +
+      '<button class="row" id="gm-cats">اسم حيوان نبات جماد بلاد</button>');
+    $('#gm-xo').onclick = function () { startGame('xo'); };
+    $('#gm-cats').onclick = function () { startGame('categories'); };
+  }
+  function startGame(kind) {
+    if (!S.chat) return toast('افتح محادثة الأول');
+    api('/api/chats/' + S.chat.id + '/games', { body: { kind: kind } }).then(function (r) {
+      S.games[r.game.id] = r.game;
+      closeSheet();
+      if (r.message) { S.messages.push(r.message); renderMessages(); }
+      openGame(r.game.id);
+    }).catch(function (e) { toast(e.message); });
+  }
+
+  function openGame(id) {
+    S.sheetGame = id;
+    var g = gameState(id);
+    var box = function (html) { openSheet(html); wireGame(g); };
+    if (!g) {
+      api('/api/games/' + id).then(function (r) { S.games[r.game.id] = r.game; openGame(r.game.id); }).catch(function (e) { toast(e.message); });
+      return;
+    }
+    if (g.kind === 'xo') box(xoHTML(g)); else box(catsHTML(g));
+  }
+
+  function xoHTML(g) {
+    var st = g.state || {};
+    var mine = (st.players || []).find(function (p) { return p.id === S.me.id; });
+    var board = (st.board || []).map(function (v, i) {
+      return '<button class="xo__cell' + (v ? ' is-' + v.toLowerCase() : '') + '" data-cell="' + i + '">' + (v || '') + '</button>';
+    }).join('');
+    var status = st.status === 'waiting' ? 'مستنية حد ينضم…' :
+      st.status === 'playing' ? (st.turn === S.me.id ? 'دورك' : 'دور ' + esc(playerName(g, st.turn))) :
+      st.status === 'won' ? ('كسب ' + esc(playerName(g, (st.players || []).find(function (p) { return p.symbol === st.winner; })) || '')) :
+      st.status === 'draw' ? 'تعادل' : '';
+    var joinBtn = (st.status === 'waiting' && !mine) ? '<button class="btn btn--brand btn--block" id="gm-join">انضم للعبة</button>' : '';
+    var players = (st.players || []).map(function (p) { return esc(p.name) + ' (' + p.symbol + ')'; }).join(' ضد ');
+    return '<h3>إكس أو</h3><div class="gm-meta">' + players + '</div>' +
+      '<div class="gm-status">' + status + '</div>' +
+      '<div class="xo">' + board + '</div>' + joinBtn;
+  }
+
+  function catsHTML(g) {
+    var st = g.state || {};
+    var mine = st.answers && st.answers[S.me.id];
+    var secs = st.endsAt ? Math.max(0, Math.round((st.endsAt - Date.now()) / 1000)) : 0;
+    var head = '<h3>اسم حيوان نبات</h3><div class="gm-meta">الجولة ' + st.round + ' من ' + st.maxRounds + ' · حرف <b class="gm-letter">' + esc(st.letter) + '</b>' +
+      (st.status === 'answering' ? ' · <span id="gm-timer">' + secs + '</span> ثانية' : '') + '</div>';
+    var scores = '<div class="gm-scores">' + (st.players || []).map(function (p) {
+      return '<span>' + esc(p.name) + ': <b>' + (st.scores[p.id] || 0) + '</b></span>';
+    }).join('') + '</div>';
+
+    if (st.status === 'waiting') return head + scores + '<button class="btn btn--brand btn--block" id="gm-join">انضم للعبة</button>';
+    if (st.status === 'answering') {
+      if (mine) return head + scores + '<div class="gm-note">إجاباتك اتسلمت — مستنيين التاني…</div>';
+      return head + scores + st.categories.map(function (c) {
+        return '<label class="field"><span>' + esc(c) + '</span><input id="gm-' + c + '" type="text" placeholder="بحرف ' + esc(st.letter) + '"></label>';
+      }).join('') + '<button class="btn btn--brand btn--block" id="gm-submit" style="margin-top:12px">تسليم</button>';
+    }
+    if (st.status === 'scoring') {
+      var last = st.lastRound || { detail: {} };
+      var rows = st.categories.map(function (c) {
+        var d = last.detail[c] || {};
+        var p1 = st.players[0], p2 = st.players[1];
+        var a1 = d[p1.id] || {}, a2 = p2 ? (d[p2.id] || {}) : {};
+        return '<div class="gm-row"><span class="gm-row__cat">' + esc(c) + '</span><span>' + esc(a1.answer || '—') + ' <b>' + (a1.score || 0) + '</b></span><span>' + esc(a2.answer || '—') + ' <b>' + (a2.score || 0) + '</b></span></div>';
+      }).join('');
+      return head + scores + '<div class="gm-table">' + rows + '</div>' +
+        '<button class="btn btn--brand btn--block" id="gm-next" style="margin-top:12px">' + (st.round >= st.maxRounds ? 'خلاص النتيجة' : 'الجولة اللي بعدها') + '</button>';
+    }
+    return head + scores + '<div class="gm-note">اللعبة خلصت 🎉</div>';
+  }
+
+  function wireGame(g) {
+    if (!g) return;
+    $$('#sheet-panel [data-cell]').forEach(function (b) {
+      b.onclick = function () {
+        api('/api/games/' + g.id + '/move', { body: { action: 'move', index: Number(b.getAttribute('data-cell')) } })
+          .then(function (r) { S.games[r.game.id] = r.game; openGame(r.game.id); })
+          .catch(function (e) { toast(e.message); });
+      };
+    });
+    if ($('#gm-join')) $('#gm-join').onclick = function () {
+      api('/api/games/' + g.id + '/join', { body: {} }).then(function (r) { S.games[r.game.id] = r.game; openGame(r.game.id); })
+        .catch(function (e) { toast(e.message); });
+    };
+    if ($('#gm-submit')) $('#gm-submit').onclick = function () {
+      var answers = {};
+      (g.state.categories || []).forEach(function (c) { var el = $('#gm-' + c); answers[c] = el ? el.value : ''; });
+      api('/api/games/' + g.id + '/move', { body: { action: 'submit', answers: answers } })
+        .then(function (r) { S.games[r.game.id] = r.game; openGame(r.game.id); })
+        .catch(function (e) { toast(e.message); });
+    };
+    if ($('#gm-next')) $('#gm-next').onclick = function () {
+      api('/api/games/' + g.id + '/move', { body: { action: 'next' } })
+        .then(function (r) { S.games[r.game.id] = r.game; openGame(r.game.id); })
+        .catch(function (e) { toast(e.message); });
+    };
+    if ($('#gm-timer') && g.state.endsAt) {
+      clearInterval(window.__gmTimer);
+      window.__gmTimer = setInterval(function () {
+        var el = $('#gm-timer'); if (!el) { clearInterval(window.__gmTimer); return; }
+        var left = Math.max(0, Math.round((g.state.endsAt - Date.now()) / 1000));
+        el.textContent = left;
+        if (!left) { clearInterval(window.__gmTimer); api('/api/games/' + g.id).then(function (r) { S.games[r.game.id] = r.game; if (S.sheetGame === r.game.id) openGame(r.game.id); }).catch(function () {}); }
+      }, 1000);
+    }
+  }
+
   function bubbleHTML(m) {
     var mine = S.me && m.sender && m.sender.id === S.me.id;
     var cls = 'msg ' + (mine ? 'msg--out' : 'msg--in') + (m.deleted ? ' msg--deleted' : '');
@@ -546,7 +694,8 @@
         '<div class="filecard__ico"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M21 11.5l-8.5 8.5a5 5 0 0 1-7-7l8-8a3.4 3.4 0 0 1 4.8 4.8l-8 8a1.8 1.8 0 0 1-2.6-2.6l7.4-7.4"/></svg></div><div><div class="filecard__name">' + esc(m.file.name || 'ملف') + '</div>' +
         '<div class="filecard__size">' + sizeStr(m.file.size) + '</div></div></a>';
     }
-    if (m.body && m.type !== 'poll') inner += '<div class="text">' + esc(m.body) + '</div>';
+    if (m.type === 'game') inner += gameCardHTML(m);
+    else if (m.body && m.type !== 'poll') inner += '<div class="text">' + esc(m.body) + '</div>';
     if (media) inner += media;
 
     if (m.reactions && m.reactions.length) {
@@ -724,6 +873,13 @@
       updateChatPreview(m.message);
       if (m.message.sender.id !== S.me.id && (!S.chat || S.chat.id !== m.chatId || document.hidden)) {
         notifyLocal(m.message);
+      }
+    } else if (m.type === 'game') {
+      S.games = S.games || {};
+      S.games[m.game.id] = m.game;
+      if (S.chat && S.chat.id === m.chatId) {
+        renderMessages();
+        if (S.sheetGame === m.game.id) openGame(m.game.id);
       }
     } else if (m.type === 'message-update') {
       var i = S.messages.findIndex(function (x) { return x.id === m.message.id; });
@@ -1162,6 +1318,7 @@
     if (!S.chat) return;
     var isGroup = S.chat.type === 'group';
     openSheet('<h3>' + esc(S.chat.title) + '</h3>' +
+      '<button class="row" id="cm-games">🎮 ألعاب</button>' +
       '<button class="row" id="cm-settings">⚙️ إعدادات المحادثة</button>' +
       '<button class="row" id="cm-fav">' + (S.chat.favorite ? '⭐ إزالة من المفضلة' : '⭐ ضيف للمفضلة') + '</button>' +
       '<button class="row" id="cm-pins">📌 الرسائل المثبتة</button>' +
@@ -1184,6 +1341,7 @@
       '<button class="row" id="cm-report">⚠️ الإبلاغ عن مشكلة</button>' +
       '<div class="sep"></div>' +
       (isGroup ? '<button class="row row--danger" id="cm-leave">🚪 مغادرة الجروب</button>' : ''));
+    $('#cm-games').onclick = function () { closeSheet(); gamesSheet(); };
     $('#cm-settings').onclick = function () { closeSheet(); chatSettingsSheet(); };
     $('#cm-fav').onclick = function () {
       api('/api/chats/' + S.chat.id + '/favorite', { body: { favorite: !S.chat.favorite } }).then(function (r) {
@@ -1863,6 +2021,8 @@
         api('/api/messages/' + parts[0] + '/react', { body: { emoji: parts[1] } }).then(function (r) { replaceMessage(r.message); });
         return;
       }
+      var gcard = e.target.closest('[data-game]');
+      if (gcard) { openGame(Number(gcard.getAttribute('data-game'))); return; }
       var vote = e.target.closest('[data-vote]');
       if (vote) {
         var vp = vote.getAttribute('data-vote').split(':');

@@ -991,3 +991,31 @@ html[data-skin="d"][data-theme="light"] .cs-head{border-color:rgba(124,92,255,.1
 /* ---- عناصر تظهر جوه تطبيق أندرويد بس ---- */
 .native-only{display:none}
 html.is-native .native-only{display:block}
+
+/* ---- الألعاب ---- */
+.gamecard{display:flex;align-items:center;gap:10px;width:100%;min-width:190px;padding:10px 12px;border-radius:14px;border:1px solid rgba(255,255,255,.18);
+  background:linear-gradient(135deg,rgba(139,92,246,.30),rgba(34,211,238,.22));color:#fff;font-family:inherit;text-align:start;cursor:pointer;transition:transform .15s}
+.gamecard:active{transform:scale(.98)}
+.gamecard__ico{font-size:20px;line-height:1}
+.gamecard__body{flex:1;min-width:0;display:flex;flex-direction:column}
+.gamecard__body b{font-size:14px}
+.gamecard__body small{font-size:11.5px;opacity:.85}
+.gamecard__cta{font-size:12px;font-weight:700;padding:5px 10px;border-radius:9px;background:rgba(255,255,255,.22)}
+html[data-theme="light"] .gamecard{color:#241A45;background:linear-gradient(135deg,#EFE7FF,#E3F6FF);border-color:rgba(124,92,255,.22)}
+html[data-theme="light"] .gamecard__cta{background:linear-gradient(120deg,#8B5CF6,#22D3EE);color:#fff}
+.gm-meta{font-size:12.5px;color:var(--muted);margin-bottom:6px}
+.gm-status{font-size:14px;font-weight:700;margin:6px 0 12px}
+.gm-letter{font-size:18px;color:var(--brand)}
+.gm-scores{display:flex;gap:14px;font-size:13px;margin:6px 0 12px;color:var(--ink-2)}
+.gm-note{font-size:13px;color:var(--muted);padding:10px 0}
+.gm-table{display:flex;flex-direction:column;gap:6px;margin-top:8px}
+.gm-row{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;font-size:12.5px;padding:6px 0;border-bottom:1px solid var(--line)}
+.gm-row__cat{color:var(--muted)}
+.xo{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:8px 0 14px}
+.xo__cell{aspect-ratio:1;border-radius:16px;border:1px solid rgba(255,255,255,.16);background:linear-gradient(150deg,rgba(255,255,255,.10),rgba(255,255,255,.03));
+  font-size:30px;font-weight:800;color:#fff;display:flex;align-items:center;justify-content:center;font-family:inherit;cursor:pointer}
+.xo__cell.is-x{color:#22D3EE}
+.xo__cell.is-o{color:#F472B6}
+html[data-theme="light"] .xo__cell{background:linear-gradient(150deg,#fff,#F6F2FF);border-color:rgba(124,92,255,.16);color:#241A45}
+html[data-theme="light"] .xo__cell.is-x{color:#0E7490}
+html[data-theme="light"] .xo__cell.is-o{color:#BE185D}
