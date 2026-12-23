@@ -668,6 +668,7 @@
     renderChats();
   }
 
+  window.__nativeSendFile = function (f) { return uploadAndSend(f); };
   function uploadAndSend(file, kind) {
     if (!file) return;
     if (file.size > 25 * 1024 * 1024) return toast('الملف أكبر من ٢٥ ميجا');
@@ -678,7 +679,7 @@
       .then(function (r) {
         return sendMessage({ type: kind, fileUrl: r.url, fileName: r.name, fileSize: r.size, mime: r.mime });
       })
-      .then(function () { toast('تم الإرسال'); })
+      .then(function () { toast('تم الإرسال'); if (window.__nativeHaptic) window.__nativeHaptic('light'); })
       .catch(function (e) { toast(e.message); });
   }
 
@@ -1838,6 +1839,10 @@
       var kind = b.getAttribute('data-pick');
       $('#attach-menu').classList.add('hidden');
       var map = { image: '#image-input', video: '#video-input', audio: '#audio-input', file: '#file-input' };
+      if (kind === 'camera') {
+        if (window.__nativePickPhoto) window.__nativePickPhoto('camera').then(function (f) { if (f) uploadAndSend(f, 'image'); });
+        return;
+      }
       $(map[kind]).click();
     };
     $('#image-input').onchange = function () { uploadAndSend(this.files[0], 'image'); this.value = ''; };

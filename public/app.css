@@ -987,3 +987,7 @@ html[data-skin="d"][data-theme="light"] .cs-head{border-color:rgba(124,92,255,.1
 .appbar--update{top:calc(10px + env(safe-area-inset-top));bottom:auto}
 @keyframes barIn{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
 @media (min-width:900px){.appbar{inset-inline:auto;left:50%;transform:translateX(-50%);min-width:320px}.appbar--update{top:14px}}
+
+/* ---- عناصر تظهر جوه تطبيق أندرويد بس ---- */
+.native-only{display:none}
+html.is-native .native-only{display:block}

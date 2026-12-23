@@ -1,0 +1,22 @@
+{
+  "appId": "com.chataa.app",
+  "appName": "محادثات",
+  "webDir": "public",
+  "bundledWebRuntime": false,
+  "android": {
+    "allowMixedContent": false,
+    "captureInput": true,
+    "webContentsDebuggingEnabled": false
+  },
+  "server": {
+    "url": "https://chat-app-bp6i.onrender.com",
+    "cleartext": false,
+    "androidScheme": "https",
+    "hostname": "chat-app-bp6i.onrender.com",
+    "allowNavigation": ["chat-app-bp6i.onrender.com"]
+  },
+  "plugins": {
+    "Keyboard": { "resize": "body", "resizeOnFullScreen": true },
+    "StatusBar": { "style": "DARK", "backgroundColor": "#0B0F2E" }
+  }
+}

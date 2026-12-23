@@ -1,0 +1,45 @@
+name: PWA checks
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  web:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+      - name: Syntax check
+        run: |
+          node --check server.js
+          node --check public/app.js
+          node --check public/sw.js
+          node --check public/native.js
+      - name: Boot server and smoke test
+        run: |
+          ADMIN_PASSWORD=ci-pass DATA_DIR=$PWD/.ci-data UPLOAD_DIR=$PWD/.ci-up PORT=3999 node server.js > server.log 2>&1 &
+          for i in $(seq 1 60); do
+            if curl -sf http://127.0.0.1:3999/healthz > /dev/null; then break; fi
+            sleep 1
+          done
+          curl -sf http://127.0.0.1:3999/healthz
+          curl -sf http://127.0.0.1:3999/api/config > /dev/null
+          curl -sf http://127.0.0.1:3999/manifest.webmanifest | node -e "let d='';process.stdin.on('data',c=>d+=c).on('end',()=>{const m=JSON.parse(d);const need=['name','icons','start_url','display','shortcuts','screenshots','share_target'];const miss=need.filter(k=>!m[k]);if(miss.length){console.error('manifest missing',miss);process.exit(1)}console.log('manifest ok')})"
+          REG=$(curl -sf -X POST http://127.0.0.1:3999/api/register -H 'Content-Type: application/json' -d '{"username":"ci_user","name":"CI","password":"pass1234"}')
+          echo "$REG" | node -e "let d='';process.stdin.on('data',c=>d+=c).on('end',()=>{const j=JSON.parse(d);if(!j.token)process.exit(1);console.log('register ok')})"
+          curl -sf -X POST http://127.0.0.1:3999/api/login -H 'Content-Type: application/json' -d '{"username":"ci_user","password":"pass1234"}' > /dev/null && echo "login ok"
+      - name: Static asset sanity
+        run: |
+          test -f public/index.html
+          test -f public/app.js
+          test -f public/app.css
+          test -f public/sw.js
+          test -f public/screenshots/mobile-chat.png
+          test -f public/icons/icon-512.png
+          echo "assets ok"

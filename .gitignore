@@ -2,3 +2,13 @@ node_modules/
 data/
 uploads/
 tools/
+
+# Android / Capacitor
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+*.keystore
+*.jks
+.ci-data/
+.ci-up/
