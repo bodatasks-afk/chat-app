@@ -3,6 +3,7 @@ const path = require('path');
 const fs = require('fs');
 const crypto = require('crypto');
 const http = require('http');
+const { Readable } = require('stream');
 const express = require('express');
 const multer = require('multer');
 const bcrypt = require('bcryptjs');
@@ -2204,12 +2205,31 @@ app.get('/uploads/:name', (req, res, next) => {
   }
   if (!allowed) return res.status(403).json({ error: 'مش مسموح تشوف الملف ده' });
 
-  /* الملفات الجديدة بتتقدم من كلاوديناري برابط موقّع، والفحص فوق بيتم قبل التحويل */
+  /* أيقونة البراندنج العامة بس هي اللي بتتحول على الـ CDN. أي ملف خاص بيتقدّم من هنا
+     بعد فحص العضوية، فمفيش رابط CDN بيطلع للعميل أصلاً ومفيش حاجة تتشارك من بره التطبيق. */
   const cu = db.prepare('SELECT public_id, resource_type FROM uploads WHERE name = ?').get(name);
   if (cu && cu.public_id && cloudReady()) {
     const ext = (path.extname(name) || '').toLowerCase().slice(1).replace(/[^.a-z0-9]/g, '');
-    res.setHeader('Cache-Control', req.publicBrand ? 'public, max-age=86400' : 'private, max-age=600');
-    return res.redirect(302, cloudDeliveryUrl(cu.public_id, ext, cu.resource_type));
+    const target = cloudDeliveryUrl(cu.public_id, ext, cu.resource_type);
+    if (req.publicBrand) {
+      res.setHeader('Cache-Control', 'public, max-age=86400');
+      return res.redirect(302, target);
+    }
+    try {
+      const up = await fetch(target, { headers: req.headers.range ? { Range: String(req.headers.range) } : {} });
+      if (!up.ok && up.status !== 206) return res.status(502).end();
+      res.status(up.status);
+      ['content-type', 'content-length', 'accept-ranges', 'content-range', 'etag', 'last-modified'].forEach((h) => {
+        const v = up.headers.get(h);
+        if (v) res.setHeader(h, v);
+      });
+      res.setHeader('Cache-Control', 'private, max-age=86400');
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      if (!up.body) return res.end();
+      return Readable.fromWeb(up.body).pipe(res);
+    } catch (e) {
+      return res.status(502).end();
+    }
   }
 
   const local = path.join(UPLOAD_DIR, name);
