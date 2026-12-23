@@ -31,7 +31,7 @@ jobs:
         working-directory: native
         run: |
           flutter pub get
-          flutter build web --release --dart-define=DEMO=1
+          flutter build web --release --dart-define=DEMO=true
 
       - name: Serve build
         working-directory: native/build/web
