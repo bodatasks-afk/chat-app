@@ -2144,14 +2144,20 @@ app.get('/uploads/:name', (req, res, next) => {
   /* الصور بتتطلب من <img> أو background-image من غير هيدر، فبنقبل التوكن في ?t= */
   if (!req.headers.authorization && req.query && req.query.t) req.headers.authorization = 'Bearer ' + String(req.query.t);
   return next();
-}, requireAuth, async (req, res) => {
+}, (req, res, next) => {
+  /* أيقونة التطبيق صورة براندنج عامة: بتظهر في شاشة الدخول قبل ما يكون فيه جلسة.
+     المسموح هو الملف اللي اسمه بالظبط نفس اسم أيقونة التطبيق المحفوظة في الإعدادات، ومفيش غيره. */
+  const iconName = String(getSetting('icon') || '').trim().split('?')[0].split('/').pop();
+  if (iconName && iconName === String(req.params.name || '')) { req.publicBrand = true; return next(); }
+  return requireAuth(req, res, next);
+}, async (req, res) => {
   const name = String(req.params.name || '');
   if (!/^[a-z0-9._-]+$/i.test(name)) return res.status(400).end();
   const url = '/uploads/' + name;
 
   /* صلاحية الوصول: صاحب الملف، أو عضو في المحادثة اللي فيها الملف، أو ستوري/أفاتار */
-  let allowed = false;
-  if (req.user.role === 'admin') allowed = true;
+  let allowed = req.publicBrand === true;
+  if (!allowed && req.user.role === 'admin') allowed = true;
   if (!allowed) {
     const own = db.prepare('SELECT owner_id, chat_id FROM uploads WHERE name = ?').get(name);
     if (own) {
@@ -2176,7 +2182,7 @@ app.get('/uploads/:name', (req, res, next) => {
   const cu = db.prepare('SELECT public_id, resource_type FROM uploads WHERE name = ?').get(name);
   if (cu && cu.public_id && cloudReady()) {
     const ext = (path.extname(name) || '').toLowerCase().slice(1).replace(/[^.a-z0-9]/g, '');
-    res.setHeader('Cache-Control', 'private, max-age=600');
+    res.setHeader('Cache-Control', req.publicBrand ? 'public, max-age=86400' : 'private, max-age=600');
     return res.redirect(302, cloudDeliveryUrl(cu.public_id, ext, cu.resource_type));
   }
 
