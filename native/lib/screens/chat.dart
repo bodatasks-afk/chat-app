@@ -346,8 +346,8 @@ class _ChatScreenState extends State<ChatScreen> {
     final radius = BorderRadius.only(
       topLeft: const Radius.circular(20),
       topRight: const Radius.circular(20),
-      bottomLeft: Radius.circular(mine ? 20 : 7),
-      bottomRight: Radius.circular(mine ? 7 : 20),
+      bottomLeft: Radius.circular(mine ? 7 : 20),
+      bottomRight: Radius.circular(mine ? 20 : 7),
     );
 
     Widget content;
