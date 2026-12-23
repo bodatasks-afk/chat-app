@@ -1055,6 +1055,28 @@ app.post('/api/admin/cloudinary', requireAuth, requireAdmin, async (req, res) =>
   if (op === 'scan') {
     return res.json({ cloud: CLD.cloud, total, done, pending: pending.length, rows: pending.map((r) => ({ id: r.id, name: r.file_name, size: r.file_size, mime: r.mime, url: r.file_url })) });
   }
+  if (op === 'verify') {
+    const rows = db.prepare('SELECT id, file_url, file_public_id FROM messages WHERE file_public_id IS NOT NULL ORDER BY id').all();
+    if (!rows.length) return res.json({ checked: 0, matched: 0, results: [] });
+    const ids = rows.map((r) => r.file_public_id);
+    const auth = 'Basic ' + Buffer.from(CLD.key + ':' + CLD.secret).toString('base64');
+    const listUrl = 'https://api.cloudinary.com/v1_1/' + CLD.cloud + '/resources/image/upload?max_results=100&public_ids[]=' + ids.map(encodeURIComponent).join('&public_ids[]=');
+    const lr = await fetch(listUrl, { headers: { Authorization: auth } });
+    const lj = await lr.json();
+    const byId = {};
+    for (const x of (lj.resources || [])) byId[x.public_id] = x;
+    const out = [];
+    for (const row of rows) {
+      const name = String(row.file_url).split('/').pop();
+      let buf = null;
+      try { buf = await blobGet('media/' + name); } catch (e) {}
+      if (!buf) { try { buf = fs.readFileSync(path.join(UPLOAD_DIR, name)); } catch (e) {} }
+      const rs = byId[row.file_public_id] || null;
+      const md5 = buf ? crypto.createHash('md5').update(buf).digest('hex') : null;
+      out.push({ id: row.id, md5, etag: rs ? rs.etag : null, hashMatch: !!(md5 && rs && rs.etag && md5 === rs.etag), bytesOriginal: buf ? buf.length : null, bytesCloud: rs ? rs.bytes : null, url: rs ? rs.secure_url : null });
+    }
+    return res.json({ checked: out.length, matched: out.filter((x) => x.hashMatch).length, results: out });
+  }
   if (op !== 'run') return res.status(400).json({ error: 'bad op' });
   const limit = Math.max(1, Math.min(Number(req.body.limit) || 5, 20));
   const out = [];
