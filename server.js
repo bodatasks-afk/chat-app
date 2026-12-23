@@ -1832,26 +1832,49 @@ app.get('/uploads/:name', requireAuth, async (req, res) => {
 app.get('/manifest.webmanifest', (req, res) => {
   const cfg = publicConfig();
   const icon = cfg.icon || '/icons/icon-512.png';
+  const isSvg = icon.endsWith('.svg');
   res.setHeader('Content-Type', 'application/manifest+json; charset=utf-8');
   res.setHeader('Cache-Control', 'no-cache');
   res.json({
+    id: '/?source=pwa',
     name: cfg.appName,
     short_name: cfg.appName,
     description: cfg.tagline || cfg.appName,
-    start_url: '/',
+    start_url: '/?source=pwa',
     scope: '/',
     display: 'standalone',
     display_override: ['standalone', 'fullscreen'],
-    orientation: 'portrait',
-    background_color: '#FBF3EA',
-    theme_color: cfg.brand || '#F4693C',
+    orientation: 'portrait-primary',
+    background_color: '#0B0F2E',
+    theme_color: cfg.brand || '#7C5CFF',
     dir: 'rtl',
     lang: 'ar',
+    categories: ['social', 'communication'],
+    prefer_related_applications: false,
+    launch_handler: { client_mode: ['navigate-existing', 'auto'] },
     icons: [
-      { src: icon, sizes: '192x192', type: icon.endsWith('.svg') ? 'image/svg+xml' : 'image/png', purpose: 'any' },
-      { src: icon, sizes: '512x512', type: icon.endsWith('.svg') ? 'image/svg+xml' : 'image/png', purpose: 'maskable' },
+      { src: icon, sizes: '192x192', type: isSvg ? 'image/svg+xml' : 'image/png', purpose: 'any' },
+      { src: icon, sizes: '512x512', type: isSvg ? 'image/svg+xml' : 'image/png', purpose: 'maskable' },
       { src: '/icons/icon-192.png', sizes: '192x192', type: 'image/png', purpose: 'any' },
       { src: '/icons/icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' }
+    ],
+    screenshots: [
+      { src: '/screenshots/mobile-chat.png', sizes: '780x1688', type: 'image/png', form_factor: 'narrow', label: 'المحادثات على الموبايل' },
+      { src: '/screenshots/desktop-chat.png', sizes: '1280x800', type: 'image/png', form_factor: 'wide', label: 'المحادثات على الديسكتوب' }
+    ],
+    shortcuts: [
+      { name: 'محادثة جديدة', short_name: 'جديدة', url: '/?new=1', icons: [{ src: '/icons/icon-192.png', sizes: '192x192' }] },
+      { name: 'الجروبات', short_name: 'جروبات', url: '/?filter=groups', icons: [{ src: '/icons/icon-192.png', sizes: '192x192' }] },
+      { name: 'الإعدادات', short_name: 'إعدادات', url: '/?settings=1', icons: [{ src: '/icons/icon-192.png', sizes: '192x192' }] }
+    ],
+    share_target: {
+      action: '/',
+      method: 'GET',
+      enctype: 'application/x-www-form-urlencoded',
+      params: { title: 'title', text: 'text', url: 'url' }
+    },
+    file_handlers: [
+      { action: '/', accept: { 'image/*': ['.png', '.jpg', '.jpeg', '.gif', '.webp'], 'video/*': ['.mp4', '.webm'], 'application/pdf': ['.pdf'] } }
     ]
   });
 });

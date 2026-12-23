@@ -298,6 +298,7 @@
   function boot() {
     if (!S.token) { showAuth(); hideSplash(); return Promise.resolve(); }
     navGuard();
+    initPwa();
     var cached = readChatsCache();
     if (cached && cached.length && !S.chats.length) { S.chats = cached; }
     return apiRetry('/api/me', 5)
@@ -307,7 +308,7 @@
         $('#auth').classList.add('hidden');
         $('#app').classList.remove('hidden');
         $('#me-avatar-mini').outerHTML = avatarHTML(S.me, 'avatar avatar--xs').replace('class="avatar avatar--xs"', 'class="avatar avatar--xs" id="me-avatar-mini"');
-        return loadChats().then(loadFolders).then(loadStories).then(checkLock).then(function () { maybeShowInstall(); });
+        return loadChats().then(loadFolders).then(loadStories).then(checkLock).then(function () { maybeShowInstall(); handleLaunchData(); });
       })
       .then(function () {
         connectWS();
@@ -416,6 +417,7 @@
     }
     return api('/api/chats/' + id + '/messages').then(function (r) {
       S.chat = S.chats.find(function (c) { return c.id === Number(id); }) || null;
+      setTimeout(function () { if (typeof flushPendingFiles === 'function') flushPendingFiles(); }, 400);
       if (!S.chat) {
         return api('/api/chats/' + id).then(function (rr) { S.chat = rr.chat; });
       }
@@ -813,6 +815,8 @@
       '</div></div>' +
       '<div class="switch"><span>English</span><div class="sw' + (S.lang === 'en' ? ' is-on' : '') + '" id="pf-lang"></div></div>' +
       '<div class="sep"></div>' +
+      '<button class="row" id="pf-cache">مساحة الكاش: <span id="pf-cache-size">…</span></button>' +
+      '<button class="row" id="pf-clear-cache">مسح الكاش وإعادة التحميل</button>' +
       '<button class="row" id="pf-notif">تشغيل الإشعارات</button>' +
       '<button class="row" id="pf-lock">قفل التطبيق برقم سري</button>' +
       '<button class="row" id="pf-channels">القنوات العامة</button>' +
@@ -868,6 +872,10 @@
       api('/api/upload', { body: fd }).then(function (r) {
         return api('/api/me', { body: { avatar: r.url } });
       }).then(function (r) { S.me = Object.assign(S.me, r.user); toast('تم تغيير الصورة'); closeSheet(); }).catch(function (e) { toast(e.message); });
+    };
+    cacheSize().then(function (n) { var el = $('#pf-cache-size'); if (el) el.textContent = humanSize(n); });
+    $('#pf-clear-cache').onclick = function () {
+      clearAppCache().then(function () { toast('اتمسح — بيعيد التحميل'); setTimeout(function () { location.reload(); }, 600); });
     };
     $('#pf-notif').onclick = enableNotifications;
     $('#pf-folders').onclick = function () { closeSheet(); foldersSheet(); };
@@ -1552,6 +1560,129 @@
       toast('الإشعارات اتشغلت');
     });
   }
+
+  /* ---------- PWA: تحديث النسخة + حالة الشبكة + الكاش ---------- */
+  var swReg = null;
+  function initPwa() {
+    if (!('serviceWorker' in navigator)) return;
+    navigator.serviceWorker.register('/sw.js').then(function (reg) {
+      swReg = reg;
+      if (reg.waiting) showUpdateBar(reg.waiting);
+      reg.addEventListener('updatefound', function () {
+        var nw = reg.installing;
+        if (!nw) return;
+        nw.addEventListener('statechange', function () {
+          if (nw.state === 'installed' && navigator.serviceWorker.controller) showUpdateBar(nw);
+        });
+      });
+      setInterval(function () { reg.update().catch(function () {}); }, 30 * 60 * 1000);
+    }).catch(function () {});
+    var reloading = false;
+    navigator.serviceWorker.addEventListener('controllerchange', function () {
+      if (reloading) return;
+      reloading = true;
+      location.reload();
+    });
+    updateNetState();
+    window.addEventListener('online', function () { updateNetState(); toast('رجعت الشبكة'); loadChats().catch(function () {}); });
+    window.addEventListener('offline', function () { updateNetState(); });
+  }
+
+  function showUpdateBar(worker) {
+    if ($('#update-bar')) return;
+    var bar = document.createElement('div');
+    bar.id = 'update-bar';
+    bar.className = 'appbar appbar--update';
+    bar.innerHTML = '<span>فيه نسخة جديدة من التطبيق</span><button class="btn btn--brand btn--sm" id="update-go">تحديث</button>';
+    document.body.appendChild(bar);
+    $('#update-go').onclick = function () {
+      this.textContent = 'بيتحدث…';
+      if (worker) worker.postMessage({ type: 'SKIP_WAITING' });
+      setTimeout(function () { location.reload(); }, 1200);
+    };
+    applyLang();
+  }
+
+  function updateNetState() {
+    var off = !navigator.onLine;
+    var bar = $('#net-bar');
+    if (off && !bar) {
+      bar = document.createElement('div');
+      bar.id = 'net-bar';
+      bar.className = 'appbar appbar--offline';
+      bar.innerHTML = '<span>مفيش اتصال بالنت — بنحاول نعيد الاتصال…</span>';
+      document.body.appendChild(bar);
+      applyLang();
+    } else if (!off && bar) {
+      bar.remove();
+    }
+    var input = $('#composer-input');
+    if (input) {
+      input.disabled = off;
+      if (off) input.setAttribute('placeholder', 'مفيش اتصال…');
+    }
+    var send = $('#btn-send');
+    if (send) send.disabled = off;
+  }
+
+  function cacheSize() {
+    if (!('caches' in window)) return Promise.resolve(-1);
+    return caches.keys().then(function (keys) {
+      return Promise.all(keys.map(function (k) {
+        return caches.open(k).then(function (c) { return c.keys().then(function (reqs) {
+          return Promise.all(reqs.map(function (r) {
+            return c.match(r).then(function (res) { return res ? res.clone().blob().then(function (b) { return b.size; }).catch(function () { return 0; }) : 0; });
+          }));
+        }); });
+      })).then(function (all) { return all.reduce(function (a, arr) { return a + arr.reduce(function (x, y) { return x + y; }, 0); }, 0); });
+    }).catch(function () { return -1; });
+  }
+  function humanSize(n) {
+    if (n < 0) return '—';
+    if (n < 1024) return n + ' بايت';
+    if (n < 1024 * 1024) return (n / 1024).toFixed(0) + ' كيلو';
+    return (n / 1024 / 1024).toFixed(1) + ' ميجا';
+  }
+  function clearAppCache() {
+    if (!('caches' in window)) return Promise.resolve();
+    return caches.keys().then(function (keys) { return Promise.all(keys.map(function (k) { return caches.delete(k); })); });
+  }
+
+
+  /* ---------- مشاركة من النظام / اختصارات / ملفات ---------- */
+  var launchHandled = false;
+  function handleLaunchData() {
+    if (launchHandled) return;
+    launchHandled = true;
+    var q = new URLSearchParams(location.search);
+    var sharedText = [q.get('text'), q.get('title'), q.get('url')].filter(Boolean).join(' ').trim();
+    if (sharedText) {
+      S.draft = sharedText;
+      var input = $('#composer-input');
+      if (input) input.value = sharedText;
+      if (!S.chat) newChatSheet();
+      else toast('النص جاهز في خانة الرسالة');
+    }
+    if (q.get('new') === '1' && S.token) newChatSheet();
+    if (q.get('settings') === '1' && S.token) profileSheet();
+    if (q.get('filter') === 'groups') { S.filter = 'groups'; renderChats(); }
+    if ('launchQueue' in window && 'files' in LaunchParams.prototype) {
+      window.launchQueue.setConsumer(function (params) {
+        if (!params || !params.files || !params.files.length) return;
+        S.pendingFiles = params.files.slice();
+        flushPendingFiles();
+      });
+    }
+  }
+
+  function flushPendingFiles() {
+    if (!S.pendingFiles || !S.pendingFiles.length) return;
+    if (!S.chat) { toast('اختار محادثة عشان نبعت الملف'); return; }
+    var files = S.pendingFiles.slice();
+    S.pendingFiles = [];
+    files.forEach(function (f) { uploadAndSend(f); });
+  }
+
   function subscribePush() {
     if (!('serviceWorker' in navigator) || !('PushManager' in window)) return;
     navigator.serviceWorker.register('/sw.js').then(function (reg) {
