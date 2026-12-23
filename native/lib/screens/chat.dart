@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:ui';
 
-import 'package:file_picker/file_picker.dart';
+import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:provider/provider.dart';
@@ -129,10 +129,8 @@ class _ChatScreenState extends State<ChatScreen> {
       path = picked.path;
       name = picked.name;
     } else {
-      final res = await FilePicker.platform.pickFiles();
-      if (res == null || res.files.isEmpty) return;
-      final f = res.files.first;
-      if (f.path == null) return;
+      final f = await openFile();
+      if (f == null) return;
       path = f.path;
       name = f.name;
     }
