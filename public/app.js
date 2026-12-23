@@ -1281,7 +1281,7 @@
           '</div></div>' +
           '<div class="card"><h4>الرسايل آخر ٧ أيام</h4><div style="display:flex;align-items:flex-end;gap:8px;height:120px">' +
           days.map(function (d) {
-            return '<div style="flex:1;text-align:center"><div style="height:' + Math.round((d.c / max) * 90) + 'px;background:var(--brand);border-radius:8px 8px 3px 3px;min-height:4px"></div>' +
+            return '<div style="flex:1;text-align:center"><div style="height:' + Math.round((d.c / max) * 90) + 'px;background:linear-gradient(180deg,#8B5CF6,#6366F1 55%,#22D3EE);border-radius:8px 8px 3px 3px;min-height:4px"></div>' +
               '<div style="font-size:10px;color:var(--muted);margin-top:4px">' + esc(d.d.slice(5)) + '</div>' +
               '<div style="font-size:10px">' + d.c + '</div></div>';
           }).join('') + '</div></div>';

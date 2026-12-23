@@ -876,18 +876,27 @@ html{transition:background-color .3s ease}
 
 /* ===== Mesh Aurora: الإعدادات ولوحة الإدارة (نفس الهوية) ===== */
 html[data-skin="d"]{--brand:#7C5CFF !important}
-html[data-skin="d"] .admin{background:transparent !important}
+html[data-skin="d"] .admin{background:
+  radial-gradient(900px 520px at 88% -10%,rgba(139,92,246,.34),transparent 62%),
+  radial-gradient(700px 480px at 6% 8%,rgba(34,211,238,.20),transparent 60%),
+  radial-gradient(600px 520px at 50% 110%,rgba(99,102,241,.26),transparent 65%),
+  linear-gradient(170deg,#0B0F2E,#101534 45%,#090D26) !important}
+html[data-skin="d"][data-theme="light"] .admin{background:
+  radial-gradient(900px 520px at 88% -10%,rgba(139,92,246,.16),transparent 62%),
+  radial-gradient(700px 480px at 4% 6%,rgba(34,211,238,.14),transparent 60%),
+  radial-gradient(600px 520px at 50% 110%,rgba(99,102,241,.12),transparent 65%),
+  linear-gradient(170deg,#F7F4FF,#FFFFFF 42%,#F0F6FF) !important}
 html[data-skin="d"] .admin__head{background:rgba(10,14,39,.55) !important;backdrop-filter:blur(22px);border-bottom:1px solid rgba(255,255,255,.10) !important;color:#F7F5FF}
 html[data-skin="d"][data-theme="light"] .admin__head{background:rgba(255,255,255,.72) !important;border-bottom:1px solid rgba(124,92,255,.12) !important;color:#1E1638}
 html[data-skin="d"] .admin__head h2{font-weight:800;letter-spacing:-.02em}
 html[data-skin="d"] .admin__tab{background:linear-gradient(150deg,rgba(255,255,255,.10),rgba(255,255,255,.03)) !important;border:1px solid rgba(255,255,255,.14) !important;color:#CFC8F0 !important;backdrop-filter:blur(10px)}
 html[data-skin="d"][data-theme="light"] .admin__tab{background:linear-gradient(150deg,#fff,#F6F2FF) !important;border-color:rgba(124,92,255,.16) !important;color:#5B21B6 !important}
 html[data-skin="d"] .admin__tab.is-on{background:linear-gradient(120deg,#8B5CF6,#6366F1 45%,#22D3EE) !important;color:#fff !important;border-color:transparent !important;box-shadow:0 10px 24px rgba(99,102,241,.45) !important}
-html[data-skin="d"] .card{background:linear-gradient(155deg,rgba(255,255,255,.13),rgba(255,255,255,.05)) !important;border:1px solid rgba(255,255,255,.14) !important;border-radius:22px !important;box-shadow:0 14px 34px rgba(3,6,26,.45),inset 0 1px 0 rgba(255,255,255,.16) !important;backdrop-filter:blur(18px);color:#F5F2FF}
+html[data-skin="d"] .card{background:linear-gradient(155deg,rgba(26,30,68,.94),rgba(13,17,44,.96)) !important;border:1px solid rgba(255,255,255,.14) !important;border-radius:22px !important;box-shadow:0 14px 34px rgba(3,6,26,.45),inset 0 1px 0 rgba(255,255,255,.16) !important;backdrop-filter:blur(18px);color:#F5F2FF}
 html[data-skin="d"][data-theme="light"] .card{background:linear-gradient(155deg,#fff,#FBF8FF 60%,#F3F6FF) !important;border-color:rgba(124,92,255,.12) !important;box-shadow:0 12px 28px rgba(91,33,182,.10),inset 0 1px 0 #fff !important;color:#1E1638}
 html[data-skin="d"] .card h4{color:#F7F5FF;font-weight:800}
 html[data-skin="d"][data-theme="light"] .card h4{color:#1E1638}
-html[data-skin="d"] .stat{background:linear-gradient(150deg,rgba(255,255,255,.12),rgba(255,255,255,.04)) !important;border:1px solid rgba(255,255,255,.14) !important;border-radius:16px}
+html[data-skin="d"] .stat{background:linear-gradient(150deg,rgba(255,255,255,.14),rgba(255,255,255,.05)) !important;border:1px solid rgba(255,255,255,.14) !important;border-radius:16px;box-shadow:inset 0 1px 0 rgba(255,255,255,.14)}
 html[data-skin="d"][data-theme="light"] .stat{background:linear-gradient(150deg,#fff,#F7F4FF) !important;border-color:rgba(124,92,255,.12) !important}
 html[data-skin="d"] .stat b{color:#fff}
 html[data-skin="d"][data-theme="light"] .stat b{color:#1E1638}
@@ -940,3 +949,5 @@ html[data-skin="d"][data-theme="light"] .switch>span{color:#241A45}
 /* المودال */
 html[data-skin="d"] .modal__card{background:linear-gradient(160deg,rgba(17,20,52,.97),rgba(10,14,39,.99)) !important;border:1px solid rgba(255,255,255,.14);color:#F5F2FF}
 html[data-skin="d"][data-theme="light"] .modal__card{background:linear-gradient(160deg,#fff,#F8F5FF) !important;border-color:rgba(124,92,255,.14);color:#1E1638}
+html[data-skin="d"] .toast{background:linear-gradient(120deg,rgba(17,20,52,.98),rgba(10,14,39,.98));border:1px solid rgba(255,255,255,.16);color:#F5F2FF;box-shadow:0 14px 30px rgba(3,6,26,.5)}
+html[data-skin="d"][data-theme="light"] .toast{background:linear-gradient(120deg,#fff,#F7F4FF);border:1px solid rgba(124,92,255,.16);color:#241A45;box-shadow:0 12px 26px rgba(91,33,182,.16)}
