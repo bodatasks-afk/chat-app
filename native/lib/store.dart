@@ -1,0 +1,338 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+
+import 'api.dart';
+import 'models.dart';
+import 'socket.dart';
+
+class AppState extends ChangeNotifier {
+  final Api api = Api();
+  final SocketService socket = SocketService();
+  final FlutterSecureStorage _storage = const FlutterSecureStorage();
+
+  bool ready = false;
+  bool busy = false;
+  String? error;
+  String appName = 'محادثات';
+  String? appIcon;
+
+  AppUser? user;
+  List<Chat> chats = [];
+  bool loadingChats = false;
+
+  Chat? activeChat;
+  List<Message> messages = [];
+  bool loadingMessages = false;
+  bool loadingOlder = false;
+
+  Set<int> online = <int>{};
+  Map<int, String> typing = <int, String>{};
+
+  StreamSubscription<Map<String, dynamic>>? _sub;
+
+  Future<void> init() async {
+    try {
+      final cfg = await api.config();
+      final name = (cfg['appName'] ?? '').toString().trim();
+      if (name.isNotEmpty) appName = name;
+      final icon = (cfg['icon'] ?? '').toString().trim();
+      if (icon.isNotEmpty) appIcon = icon;
+    } catch (_) {}
+
+    final token = await _storage.read(key: 'token');
+    if (token != null && token.isNotEmpty) {
+      api.token = token;
+      try {
+        final me = await api.me();
+        final u = me['user'];
+        if (u is Map) user = AppUser.fromJson(Map<String, dynamic>.from(u));
+        _listen();
+        await loadChats();
+      } catch (_) {
+        api.token = null;
+        await _storage.delete(key: 'token');
+      }
+    }
+    ready = true;
+    notifyListeners();
+  }
+
+  void _listen() {
+    _sub?.cancel();
+    _sub = socket.events.listen(_onEvent);
+    final token = api.token;
+    if (token != null) socket.connect(api.base, token);
+  }
+
+  Future<void> login(String username, String password) async {
+    busy = true;
+    error = null;
+    notifyListeners();
+    try {
+      final res = await api.login(username.trim(), password);
+      final token = (res['token'] ?? '').toString();
+      final u = res['user'];
+      if (token.isEmpty || u is! Map) throw ApiError(400, 'رد غير متوقع من السيرفر');
+      api.token = token;
+      await _storage.write(key: 'token', value: token);
+      user = AppUser.fromJson(Map<String, dynamic>.from(u));
+      _listen();
+      await loadChats();
+    } catch (e) {
+      error = e.toString();
+      rethrow;
+    } finally {
+      busy = false;
+      notifyListeners();
+    }
+  }
+
+  Future<void> logout() async {
+    await api.logout();
+    socket.close();
+    await _storage.delete(key: 'token');
+    api.token = null;
+    user = null;
+    chats = [];
+    messages = [];
+    activeChat = null;
+    notifyListeners();
+  }
+
+  Future<void> loadChats() async {
+    loadingChats = true;
+    notifyListeners();
+    try {
+      final list = await api.chats();
+      chats = list;
+      error = null;
+    } catch (e) {
+      error = e.toString();
+    } finally {
+      loadingChats = false;
+      notifyListeners();
+    }
+  }
+
+  Future<void> openChat(Chat chat) async {
+    activeChat = chat;
+    messages = [];
+    loadingMessages = true;
+    typing.remove(chat.id);
+    notifyListeners();
+    try {
+      final list = await api.messages(chat.id, limit: 40);
+      messages = list;
+      _setUnread(chat.id, 0);
+      unawaited(api.markRead(chat.id));
+    } catch (e) {
+      error = e.toString();
+    } finally {
+      loadingMessages = false;
+      notifyListeners();
+    }
+  }
+
+  Future<void> loadOlder() async {
+    final chat = activeChat;
+    if (chat == null || loadingOlder || messages.isEmpty) return;
+    loadingOlder = true;
+    notifyListeners();
+    try {
+      final older = await api.messages(chat.id, before: messages.first.id, limit: 40);
+      if (older.isNotEmpty) messages = [...older, ...messages];
+    } catch (_) {
+    } finally {
+      loadingOlder = false;
+      notifyListeners();
+    }
+  }
+
+  void closeChat() {
+    activeChat = null;
+    messages = [];
+    notifyListeners();
+  }
+
+  Future<void> sendText(String text) async {
+    final chat = activeChat;
+    final body = text.trim();
+    if (chat == null || body.isEmpty) return;
+    final tempId = -DateTime.now().millisecondsSinceEpoch;
+    final me = user;
+    final optimistic = Message(
+      id: tempId,
+      chatId: chat.id,
+      type: 'text',
+      body: body,
+      sender: me ?? AppUser(id: 0, username: '', name: ''),
+      createdAt: DateTime.now().millisecondsSinceEpoch,
+      pending: true,
+    );
+    messages = [...messages, optimistic];
+    notifyListeners();
+    try {
+      final saved = await api.send(chat.id, body: body);
+      final idx = messages.indexWhere((m) => m.id == tempId);
+      if (idx >= 0) {
+        messages = [...messages]..[idx] = saved;
+      } else if (!messages.any((m) => m.id == saved.id)) {
+        messages = [...messages, saved];
+      }
+      _touchChat(chat.id, saved);
+    } catch (e) {
+      messages = messages.where((m) => m.id != tempId).toList();
+      error = e.toString();
+    } finally {
+      notifyListeners();
+    }
+  }
+
+  void sendTyping(bool isTyping) {
+    final chat = activeChat;
+    if (chat == null) return;
+    socket.typing(chat.id, isTyping);
+  }
+
+  void _touchChat(int chatId, Message msg) {
+    final idx = chats.indexWhere((c) => c.id == chatId);
+    if (idx < 0) {
+      loadChats();
+      return;
+    }
+    final c = chats[idx];
+    chats = [...chats];
+    chats[idx] = Chat(
+      id: c.id,
+      type: c.type,
+      title: c.title,
+      avatar: c.avatar,
+      unread: 0,
+      updatedAt: msg.createdAt,
+      muted: c.muted,
+      lastMessage: msg,
+      other: c.other,
+      members: c.members,
+    );
+    chats.sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
+  }
+
+  void _setUnread(int chatId, int value) {
+    final idx = chats.indexWhere((c) => c.id == chatId);
+    if (idx < 0) return;
+    final c = chats[idx];
+    chats = [...chats];
+    chats[idx] = Chat(
+      id: c.id,
+      type: c.type,
+      title: c.title,
+      avatar: c.avatar,
+      unread: value,
+      updatedAt: c.updatedAt,
+      muted: c.muted,
+      lastMessage: c.lastMessage,
+      other: c.other,
+      members: c.members,
+    );
+  }
+
+  void _onEvent(Map<String, dynamic> e) {
+    final type = (e['type'] ?? '').toString();
+    switch (type) {
+      case 'hello':
+      case 'presence':
+        final list = (e['online'] as List?) ?? const [];
+        online = list.map((x) => (x as num).toInt()).toSet();
+        notifyListeners();
+        break;
+      case 'message':
+        _onMessage(e);
+        break;
+      case 'message-update':
+        final m = e['message'];
+        if (m is Map) {
+          final msg = Message.fromJson(Map<String, dynamic>.from(m));
+          final idx = messages.indexWhere((x) => x.id == msg.id);
+          if (idx >= 0) {
+            messages = [...messages]..[idx] = msg;
+          }
+          if (activeChat?.id == msg.chatId) _touchChat(msg.chatId, msg);
+          notifyListeners();
+        }
+        break;
+      case 'chat-new':
+      case 'chat-update':
+      case 'chat-removed':
+        loadChats();
+        break;
+      case 'typing':
+        final chatId = (e['chatId'] as num?)?.toInt();
+        final uid = (e['userId'] as num?)?.toInt();
+        if (chatId == null || uid == null) break;
+        if (e['typing'] == true) {
+          typing[chatId] = (e['name'] ?? '').toString();
+        } else {
+          typing.remove(chatId);
+        }
+        notifyListeners();
+        break;
+      case 'receipt':
+        final m = e['message'];
+        if (m is Map) {
+          final msg = Message.fromJson(Map<String, dynamic>.from(m));
+          final idx = messages.indexWhere((x) => x.id == msg.id);
+          if (idx >= 0) {
+            messages = [...messages]..[idx] = msg;
+            notifyListeners();
+          }
+        }
+        break;
+    }
+  }
+
+  void _onMessage(Map<String, dynamic> e) {
+    final m = e['message'];
+    if (m is! Map) return;
+    final msg = Message.fromJson(Map<String, dynamic>.from(m));
+    final mine = user != null && msg.sender.id == user!.id;
+    if (activeChat != null && activeChat!.id == msg.chatId) {
+      if (!messages.any((x) => x.id == msg.id)) {
+        messages = [...messages, msg];
+      }
+      typing.remove(msg.chatId);
+      if (!mine) unawaited(api.markRead(msg.chatId));
+    } else if (!mine) {
+      final idx = chats.indexWhere((c) => c.id == msg.chatId);
+      if (idx >= 0) {
+        final c = chats[idx];
+        chats = [...chats];
+        chats[idx] = Chat(
+          id: c.id,
+          type: c.type,
+          title: c.title,
+          avatar: c.avatar,
+          unread: c.unread + 1,
+          updatedAt: msg.createdAt,
+          muted: c.muted,
+          lastMessage: msg,
+          other: c.other,
+          members: c.members,
+        );
+        chats.sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
+      } else {
+        loadChats();
+      }
+    }
+    _touchChat(msg.chatId, msg);
+    notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    _sub?.cancel();
+    socket.close();
+    super.dispose();
+  }
+}

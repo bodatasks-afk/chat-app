@@ -1,0 +1,90 @@
+#!/usr/bin/env python3
+"""يظبط مشروع أندرويد المولّد من قالب فلاتر: الـapplicationId، التوقيع، الاسم، الأيقونة."""
+import os
+import re
+import shutil
+import sys
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+ANDROID = os.path.join(ROOT, 'android')
+APP = os.path.join(ANDROID, 'app')
+
+
+def fail(msg):
+    print('patch_android: ' + msg, file=sys.stderr)
+    sys.exit(1)
+
+
+def patch_gradle():
+    kts = os.path.join(APP, 'build.gradle.kts')
+    groovy = os.path.join(APP, 'build.gradle')
+    if os.path.exists(kts):
+        path = kts
+        src = open(kts, encoding='utf-8').read()
+        src = src.replace('applicationId = "com.chataa.chataa"', 'applicationId = "com.chataa.app"')
+        block = (
+            'signingConfig = signingConfigs.create("release") {\n'
+            '            storeFile = file(System.getenv("KEYSTORE_PATH") ?: "")\n'
+            '            storePassword = System.getenv("KEYSTORE_PASSWORD") ?: ""\n'
+            '            keyAlias = System.getenv("KEY_ALIAS") ?: ""\n'
+            '            keyPassword = System.getenv("KEY_PASSWORD") ?: ""\n'
+            '        }'
+        )
+        if 'signingConfig = signingConfigs.getByName("debug")' not in src:
+            fail('KTS signing line not found in build.gradle.kts')
+        src = src.replace('signingConfig = signingConfigs.getByName("debug")', block)
+    elif os.path.exists(groovy):
+        path = groovy
+        src = open(groovy, encoding='utf-8').read()
+        src = src.replace('applicationId "com.chataa.chataa"', 'applicationId "com.chataa.app"')
+        block = (
+            'signingConfig signingConfigs.create("release") {\n'
+            '            storeFile file(System.getenv("KEYSTORE_PATH"))\n'
+            '            storePassword System.getenv("KEYSTORE_PASSWORD")\n'
+            '            keyAlias System.getenv("KEY_ALIAS")\n'
+            '            keyPassword System.getenv("KEY_PASSWORD")\n'
+            '        }'
+        )
+        if 'signingConfig signingConfigs.debug' not in src:
+            fail('Groovy signing line not found in build.gradle')
+        src = src.replace('signingConfig signingConfigs.debug', block)
+    else:
+        fail('no app build.gradle(.kts) found')
+    open(path, 'w', encoding='utf-8').write(src)
+    print('patched ' + os.path.basename(path))
+
+
+def patch_manifest():
+    path = os.path.join(APP, 'src', 'main', 'AndroidManifest.xml')
+    src = open(path, encoding='utf-8').read()
+    if 'android.permission.INTERNET' not in src:
+        src = src.replace(
+            '<application',
+            '<uses-permission android:name="android.permission.INTERNET"/>\n    <application',
+            1,
+        )
+    src = re.sub(r'android:label="[^"]*"', 'android:label="محادثات"', src, count=1)
+    open(path, 'w', encoding='utf-8').write(src)
+    print('patched AndroidManifest.xml')
+
+
+def patch_icons():
+    src = os.path.join(ROOT, '..', 'public', 'icons', 'icon-512.png')
+    if not os.path.exists(src):
+        print('icon source not found, keeping default')
+        return
+    res = os.path.join(APP, 'src', 'main', 'res')
+    anydpi = os.path.join(res, 'mipmap-anydpi-v26')
+    if os.path.isdir(anydpi):
+        shutil.rmtree(anydpi)
+    for density in ['mdpi', 'hdpi', 'xhdpi', 'xxhdpi', 'xxxhdpi']:
+        target_dir = os.path.join(res, 'mipmap-' + density)
+        os.makedirs(target_dir, exist_ok=True)
+        for name in ['ic_launcher.png', 'ic_launcher_round.png']:
+            shutil.copyfile(src, os.path.join(target_dir, name))
+    print('icons copied')
+
+
+patch_gradle()
+patch_manifest()
+patch_icons()

@@ -1,0 +1,103 @@
+name: Flutter native APK
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'native/**'
+      - '.github/workflows/flutter-apk.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Flutter version
+        run: flutter --version
+
+      - name: Prepare android platform
+        working-directory: native
+        run: bash tool/prepare_android.sh
+
+      - name: Decode signing keystore
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          if [ -z "$KEYSTORE_B64" ]; then echo "::error::ANDROID_KEYSTORE_BASE64 missing"; exit 1; fi
+          echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
+          echo "KEYSTORE_PATH=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
+          keytool -list -v -keystore "$RUNNER_TEMP/release.jks" -storepass "$KEYSTORE_PASSWORD" | grep -E "Alias name|SHA256|Valid from" | head -5
+
+      - name: Pub get and analyze
+        working-directory: native
+        run: |
+          flutter pub get
+          flutter analyze --no-fatal-infos --no-fatal-warnings
+
+      - name: Build signed release APK
+        working-directory: native
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          BUILD_NUMBER=$(( GITHUB_RUN_NUMBER + 1 ))
+          flutter build apk --release \
+            --build-number "$BUILD_NUMBER" \
+            --build-name "1.0.$BUILD_NUMBER" \
+            --target-platform android-arm64,android-arm
+          cp build/app/outputs/flutter-apk/app-release.apk "$RUNNER_TEMP/chat-app-native.apk"
+
+      - name: Verify signature and package id
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          APK="$RUNNER_TEMP/chat-app-native.apk"
+          BUILD_TOOLS=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          "$BUILD_TOOLS/apksigner" verify --print-certs "$APK" | head -6
+          "$BUILD_TOOLS/aapt2" dump badging "$APK" | grep -E "^package|^application-label" | head -3
+          ls -la "$APK"
+
+      - name: Publish APK download link
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: native-apk-latest
+          name: Native APK (latest)
+          body: |
+            كلاينت أندرويد أصلي (Flutter) — بناء من ${{ github.sha }}
+            Package: com.chataa.app
+          files: ${{ runner.temp }}/chat-app-native.apk
+          make_latest: true
+
+      - name: Capture failure log (ci-logs branch)
+        if: failure()
+        run: |
+          mkdir -p ci-logs
+          {
+            echo "# Flutter build failure"
+            echo "run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+            echo "commit: $GITHUB_SHA"
+            echo
+            echo "## analyze/build output"
+            echo "see the job log; the step that failed is above"
+          } > ci-logs/flutter-last-failure.log
+          git config user.name "ci-bot"
+          git config user.email "ci@users.noreply.github.com"
+          git add -f ci-logs/flutter-last-failure.log
+          git commit -m "ci: flutter failure marker for run $GITHUB_RUN_ID" || true
+          git push origin HEAD:ci-logs --force
