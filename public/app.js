@@ -377,13 +377,13 @@
     });
     var html = list.map(function (c) {
       var lm = c.lastMessage;
-      var preview = lm ? (lm.type === 'text' ? lm.body : lm.type === 'image' ? '📷 صورة' : lm.type === 'video' ? '🎬 فيديو' : lm.type === 'audio' ? '🎤 رسالة صوتية' : lm.type === 'poll' ? '📊 استطلاع' : '📎 ملف') : 'ابدأ المحادثة';
+      var preview = lm ? (lm.type === 'text' ? lm.body : lm.type === 'image' ? T('صورة', 'Photo') : lm.type === 'video' ? T('فيديو', 'Video') : lm.type === 'audio' ? T('رسالة صوتية', 'Voice message') : lm.type === 'poll' ? T('استطلاع', 'Poll') : T('ملف', 'File')) : 'ابدأ المحادثة';
       if (lm && lm.sender && c.type === 'group' && lm.type === 'text') preview = lm.sender.name.split(' ')[0] + ': ' + preview;
       if (lm && lm.deleted) preview = 'رسالة محذوفة';
-      if (lm && !lm.deleted && lm.type === 'file') preview = '📎 ' + ((lm.file && lm.file.name) || 'ملف') + (lm.body ? ' — ' + lm.body : '');
-      if (lm && lm.reply && !lm.deleted) preview = '↩ ' + preview;
+      if (lm && !lm.deleted && lm.type === 'file') preview = ((lm.file && lm.file.name) || T('ملف', 'File')) + (lm.body ? ' — ' + lm.body : '');
+      if (lm && lm.reply && !lm.deleted) preview = preview;
       preview = String(preview).replace(/\s+/g, ' ').trim();
-      var badge = c.unread ? '<span class="badge' + (c.muted ? ' badge--mute' : '') + '">' + (c.unread > 99 ? '99+' : c.unread) + '</span>' : (c.muted ? '<span class="badge badge--mute">🔕</span>' : '');
+      var badge = c.unread ? '<span class="badge' + (c.muted ? ' badge--mute' : '') + '">' + (c.unread > 99 ? '99+' : c.unread) + '</span>' : (c.muted ? '<span class="badge badge--mute">' + UI.bellOff + '</span>' : '');
       return '<div class="chat-row' + (S.chat && S.chat.id === c.id ? ' is-on' : '') + '" data-chat="' + c.id + '">' +
         avatarHTML({ name: c.title, avatar: c.avatar }) +
         '<div class="chat-row__body">' +
@@ -392,7 +392,7 @@
           '<div class="chat-row__bottom"><div class="chat-row__msg">' + esc(preview) + '</div>' + badge + '</div>' +
         '</div></div>';
     }).join('');
-    $('#chat-list').innerHTML = html || '<div style="padding:30px;text-align:center;color:var(--muted);font-size:13px">' + (showArchived ? 'مفيش محادثات مؤرشفة' : 'مفيش محادثات لسه. اضغط ✚ وابدأ.') + '</div>';
+    $('#chat-list').innerHTML = html || '<div style="padding:30px;text-align:center;color:var(--muted);font-size:13px">' + (showArchived ? 'مفيش محادثات مؤرشفة' : T('مفيش محادثات لسه. اضغط + وابدأ.', 'No chats yet. Tap + to start.')) + '</div>';
     renderFolders();
     applyLang();
   }
@@ -402,7 +402,7 @@
     if (!el) return;
     var html = '<button class="folder-chip' + (!S.activeFolder && !S.showArchived ? ' is-on' : '') + '" data-folder="all">الكل</button>';
     (S.folders || []).forEach(function (f) {
-      html += '<button class="folder-chip' + (S.activeFolder === f.id ? ' is-on' : '') + '" data-folder="' + f.id + '">' + esc(f.emoji || '📁') + ' ' + esc(f.name) + '</button>';
+      html += '<button class="folder-chip' + (S.activeFolder === f.id ? ' is-on' : '') + '" data-folder="' + f.id + '">' + (f.emoji ? esc(f.emoji) + ' ' : UI.folder + ' ') + esc(f.name) + '</button>';
     });
     html += '<button class="folder-chip' + (S.showArchived ? ' is-on' : '') + '" data-folder="archived">المؤرشف</button>';
     html += '<button class="folder-chip" data-folder="new">+ مجلد</button>';
@@ -513,161 +513,362 @@
 
 
   /* ---------- الألعاب داخل المحادثة ---------- */
-
+  function T(ar, en) { return S.lang === 'en' ? en : ar; }
+  var GI = {
+    x: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.9" stroke-linecap="round"><path d="M5.5 5.5l13 13M18.5 5.5l-13 13"/></svg>',
+    o: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.9" stroke-linecap="round"><circle cx="12" cy="12" r="7.4"/></svg>',
+    close: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg>',
+    cup: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M8 4h8v5.5a4 4 0 0 1-8 0V4z"/><path d="M8 5.5H5.6a2.4 2.4 0 0 0 2.4 4.6"/><path d="M16 5.5h2.4a2.4 2.4 0 0 1-2.4 4.6"/><path d="M12 13.5V17"/><path d="M9.2 20.5h5.6l-.6-3.5h-4.4z"/></svg>',
+    draw: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 12h5"/><path d="M15.5 12h5"/><path d="M8.5 12a3.5 3.5 0 1 1 7 0 3.5 3.5 0 1 1-7 0z"/><path d="M5 9l-2 3 2 3"/><path d="M19 9l2 3-2 3"/></svg>',
+    pen: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M15.5 4.5l4 4L8 20H4v-4z"/><path d="M13.5 6.5l4 4"/></svg>',
+    grid: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="3.5" width="17" height="17" rx="3.5"/><path d="M9.2 3.5v17M14.8 3.5v17M3.5 9.2h17M3.5 14.8h17"/></svg>',
+    play: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M8.5 5.6c0-.9 1-1.4 1.7-.9l8 6.4c.6.5.6 1.4 0 1.8l-8 6.4c-.7.5-1.7 0-1.7-.9z"/></svg>',
+    timer: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="12" cy="13" r="7.5"/><path d="M12 9.5V13l2.4 1.6"/><path d="M9 2.5h6"/></svg>',
+    spark: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2.5l1.9 5.3 5.3 1.9-5.3 1.9L12 17l-1.9-5.4L4.8 9.7l5.3-1.9z"/><path d="M18.5 15l.9 2.4 2.4.9-2.4.9-.9 2.4-.9-2.4-2.4-.9 2.4-.9z" opacity=".65"/></svg>',
+    people: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8.5" r="3.2"/><path d="M3.5 19.5c0-3 2.5-5 5.5-5s5.5 2 5.5 5"/><path d="M16.5 6.2a3 3 0 0 1 0 5.6"/><path d="M18 14.8c1.7.6 2.8 2.2 2.8 4.2"/></svg>',
+    check: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 12.5l5 5 10-11"/></svg>'
+  };
   function loadChatGames(chatId) {
+    S.games = S.games || {};
     var ids = (S.messages || []).filter(function (m) { return m.type === 'game'; }).map(function (m) { return Number(m.body); }).filter(Boolean);
     ids.forEach(function (gid) {
-      api('/api/games/' + gid).then(function (r) { S.games = S.games || {}; S.games[gid] = r.game; renderMessages(); }).catch(function () {});
+      if (S.games[gid]) return;
+      api('/api/games/' + gid).then(function (r) { S.games[gid] = r.game; renderMessages(); }).catch(function () {});
     });
   }
 
   function gameState(id) { return (S.games && S.games[id]) || null; }
-  function gameCardHTML(m) {
-    var g = gameState(Number(m.body));
-    var title = g ? (g.kind === 'xo' ? 'إكس أو' : 'اسم حيوان نبات') : 'لعبة';
-    var sub = 'اضغط للعب';
-    if (g) {
-      var st = g.state || {};
-      if (st.status === 'waiting') sub = 'مستنية حد ينضم';
-      else if (st.status === 'playing') sub = 'دور ' + (playerName(g, st.turn) || 'حد');
-      else if (st.status === 'won') sub = 'كسب ' + (playerName(g, st.players.find(function (p) { return p.symbol === st.winner; })) || '');
-      else if (st.status === 'draw') sub = 'تعادل';
-      else if (st.status === 'answering') sub = 'الجولة ' + st.round + ' — حرف ' + st.letter;
-      else if (st.status === 'scoring') sub = 'النتيجة جاهزة';
-      else if (st.status === 'done') sub = 'خلصت';
-    }
-    return '<button class="gamecard" data-game="' + esc(String(m.body)) + '">' +
-      '<span class="gamecard__ico">' + (g && g.kind === 'xo' ? 'XO' : 'أ ب') + '</span>' +
-      '<span class="gamecard__body"><b>' + esc(title) + '</b><small>' + esc(sub) + '</small></span>' +
-      '<span class="gamecard__cta">العب</span></button>';
-  }
+  function gameTitle(kind) { return kind === 'categories' ? T('اسم حيوان نبات', 'Categories') : T('إكس أو', 'Tic-tac-toe'); }
   function playerName(g, id) {
     var p = ((g && g.state && g.state.players) || []).find(function (x) { return x.id === id; });
     return p ? p.name : '';
   }
+  function mySymbol(g) {
+    var p = ((g && g.state && g.state.players) || []).find(function (x) { return x.id === S.me.id; });
+    return p ? (p.symbol || '') : '';
+  }
+
+  function gameCardHTML(m) {
+    var g = gameState(Number(m.body));
+    var kind = g ? g.kind : 'xo';
+    var st = (g && g.state) || {};
+    var sub = T('اضغط للعب', 'Tap to play');
+    var live = false;
+    if (g) {
+      if (st.status === 'waiting') sub = T('مستنية حد ينضم', 'Waiting for a player');
+      else if (st.status === 'playing') { sub = T('دور ', 'Turn: ') + (playerName(g, st.turn) || ''); live = true; }
+      else if (st.status === 'won') sub = T('كسب ', 'Won by ') + (playerName(g, ((st.players || []).find(function (p) { return p.symbol === st.winner; }) || {}).id) || '');
+      else if (st.status === 'draw') sub = T('تعادل', 'Draw');
+      else if (st.status === 'answering') { sub = T('الجولة ', 'Round ') + st.round + ' · ' + st.letter; live = true; }
+      else if (st.status === 'scoring') sub = T('النتيجة جاهزة', 'Results ready');
+      else if (st.status === 'done') sub = T('خلصت', 'Finished');
+    }
+    return '<button class="gcard' + (live ? ' is-live' : '') + '" data-game="' + esc(String(m.body)) + '">' +
+      '<span class="gcard__tile">' + (kind === 'xo' ? GI.x + GI.o : GI.pen) + '</span>' +
+      '<span class="gcard__body"><b>' + esc(gameTitle(kind)) + '</b><small>' + esc(sub) + '</small></span>' +
+      '<span class="gcard__go">' + GI.play + '</span></button>';
+  }
 
   function gamesSheet() {
-    openSheet('<h3>ألعاب</h3>' +
-      '<button class="row" id="gm-xo">إكس أو (XO)</button>' +
-      '<button class="row" id="gm-cats">اسم حيوان نبات جماد بلاد</button>');
+    var rows = [
+      { id: 'gm-xo', kind: 'xo', ico: GI.grid, name: T('إكس أو', 'Tic-tac-toe'), desc: T('٣×٣ · دور ورا دور', '3×3 · turn by turn'), tone: 'v' },
+      { id: 'gm-cats', kind: 'categories', ico: GI.pen, name: T('اسم حيوان نبات', 'Categories'), desc: T('٦٠ ثانية لكل جولة', '60 seconds a round'), tone: 'c' }
+    ].map(function (r) {
+      return '<button class="lobby__card lobby__card--' + r.tone + '" id="' + r.id + '">' +
+        '<span class="lobby__tile">' + r.ico + '</span>' +
+        '<span class="lobby__txt"><b>' + esc(r.name) + '</b><small>' + esc(r.desc) + '</small></span>' +
+        '<span class="lobby__go">' + GI.play + '</span></button>';
+    }).join('');
+    openSheet('<div class="lobby"><div class="lobby__head"><h3>' + esc(T('ألعاب', 'Games')) + '</h3>' +
+      '<p>' + esc(T('العب مع اللي في المحادثة، من غير ما تسيبوا الشات.', 'Play with the people in this chat without leaving it.')) + '</p></div>' +
+      rows + '</div>');
     $('#gm-xo').onclick = function () { startGame('xo'); };
     $('#gm-cats').onclick = function () { startGame('categories'); };
   }
   function startGame(kind) {
-    if (!S.chat) return toast('افتح محادثة الأول');
+    if (!S.chat) return toast(T('افتح محادثة الأول', 'Open a chat first'));
     api('/api/chats/' + S.chat.id + '/games', { body: { kind: kind } }).then(function (r) {
       S.games[r.game.id] = r.game;
       closeSheet();
       if (r.message) { S.messages.push(r.message); renderMessages(); }
+      buzz(10);
       openGame(r.game.id);
     }).catch(function (e) { toast(e.message); });
   }
 
+  /* ---------- شاشة اللعبة ---------- */
+  function openGameView() {
+    var el = $('#gv');
+    el.classList.remove('hidden');
+    navPush('game', function () { closeGame(true); });
+  }
+  function closeGame(fromPop) {
+    var el = $('#gv');
+    if (!el) return;
+    var wasOpen = !el.classList.contains('hidden');
+    el.classList.add('hidden');
+    $('#gv-inner').innerHTML = '';
+    S.gvGame = null;
+    clearInterval(window.__gmTimer);
+    if (wasOpen && !fromPop) navCancel();
+  }
   function openGame(id) {
-    S.sheetGame = id;
+    S.games = S.games || {};
+    S.gvGame = id;
     var g = gameState(id);
-    var box = function (html) { openSheet(html); wireGame(g); };
     if (!g) {
-      api('/api/games/' + id).then(function (r) { S.games[r.game.id] = r.game; openGame(r.game.id); }).catch(function (e) { toast(e.message); });
+      api('/api/games/' + id).then(function (r) { S.games[r.game.id] = r.game; openGame(r.game.id); })
+        .catch(function (e) { toast(e.message); });
       return;
     }
-    if (g.kind === 'xo') box(xoHTML(g)); else box(catsHTML(g));
+    if ($('#gv').classList.contains('hidden')) openGameView();
+    if (g.kind === 'xo') paintXO(g); else paintCats(g);
   }
 
-  function xoHTML(g) {
+  function pchipHTML(g, p, isTurn, slot) {
+    var xo = g.kind === 'xo';
+    var sym = xo ? (p ? (p.symbol || 'X') : (slot ? 'O' : 'X')) : '';
+    var name = p ? p.name : T('مستنية حد', 'Waiting');
+    var av = p
+      ? '<div class="pchip__av">' + esc(initials(p.name)) + '</div>'
+      : '<div class="pchip__av pchip__av--empty">+</div>';
+    var sub;
+    if (xo) sub = p ? '' : '<small>' + esc(T('مكان فاضي', 'Open slot')) + '</small>';
+    else sub = '<small>' + (p ? ((g.state.scores || {})[p.id] || 0) + ' ' + T('نقطة', 'pts') : T('مكان فاضي', 'Open slot')) + '</small>';
+    var badge = xo ? '<span class="pchip__sym pchip__sym--' + sym.toLowerCase() + '">' + (sym === 'X' ? GI.x : GI.o) + '</span>' : '';
+    return '<div class="pchip' + (isTurn ? ' is-turn' : '') + (p ? '' : ' is-empty') + '">' +
+      av + '<div class="pchip__meta"><b>' + esc(name) + '</b>' + sub + '</div>' + badge + '</div>';
+  }
+
+  function turnHTML(g, st) {
+    var meTurn = st.turn === S.me.id;
+    var winnerName = playerName(g, (((g.state || {}).players || []).find(function (p) { return p.symbol === st.winner; }) || {}).id);
+    var label = st.status === 'waiting' ? T('مستنية حد ينضم…', 'Waiting for a player…')
+      : st.status === 'won' ? (st.winner && mySymbol(g) === st.winner ? T('كسبت الجولة', 'You won') : T('كسب ', 'Won by ') + esc(winnerName))
+        : st.status === 'draw' ? T('تعادل', 'Draw')
+          : (meTurn ? T('دورك', 'Your turn') : T('دور ', 'Turn: ') + esc(playerName(g, st.turn)));
+    return '<div class="gv__turn' + (meTurn && st.status === 'playing' ? ' is-me' : '') + '">' +
+      '<span class="gv__dot"></span><span>' + label + '</span></div>';
+  }
+
+  function confettiHTML(n) {
+    var cols = ['#8B5CF6', '#22D3EE', '#F472B6', '#FBBF24', '#34D399'];
+    var out = '';
+    for (var i = 0; i < n; i++) {
+      var left = Math.round((i * 97) % 96) + 2;
+      var delay = ((i * 37) % 400) / 1000;
+      var dur = 2.4 + ((i * 53) % 100) / 100;
+      var c = cols[i % cols.length];
+      var w = 7 + (i % 4) * 2.5;
+      out += '<span class="cel__bit" style="left:' + left + '%;background:' + c + ';width:' + w + 'px;height:' + (w + 5) + 'px;animation-delay:' + delay + 's;animation-duration:' + dur + 's"></span>';
+    }
+    return out;
+  }
+
+  function celebrationHTML(g, st, opts) {
+    var icon = opts.icon, title = opts.title, sub = opts.sub || '';
+    return '<div class="cel__bits">' + confettiHTML(opts.confetti === false ? 0 : 26) + '</div>' +
+      '<div class="celcard celcard--' + opts.tone + '">' +
+      '<div class="celcard__badge">' + icon + '</div>' +
+      '<div class="celcard__txt"><b>' + esc(title) + '</b>' + (sub ? '<small>' + esc(sub) + '</small>' : '') + '</div>' +
+      '<div class="celcard__acts"><button class="btn btn--brand btn--sm" id="cel-again">' + esc(T('لعبة تانية', 'Play again')) + '</button>' +
+      '<button class="btn btn--ghost btn--sm" id="cel-close">' + esc(T('تمام', 'Done')) + '</button></div>' +
+      '</div>';
+  }
+
+  function paintXO(g) {
     var st = g.state || {};
-    var mine = (st.players || []).find(function (p) { return p.id === S.me.id; });
+    var ps = st.players || [];
+    var meP = ps.find(function (p) { return p.id === S.me.id; });
     var board = (st.board || []).map(function (v, i) {
-      return '<button class="xo__cell' + (v ? ' is-' + v.toLowerCase() : '') + '" data-cell="' + i + '">' + (v || '') + '</button>';
+      var won = (st.line || []).indexOf(i) > -1;
+      return '<button class="xo__cell' + (v ? ' is-' + v.toLowerCase() : '') + (won ? ' is-win' : '') + '" data-cell="' + i + '"' +
+        (v || st.status !== 'playing' ? ' disabled' : '') + '>' +
+        (v ? '<span class="xo__mark">' + (v === 'X' ? GI.x : GI.o) + '</span>' : '') + '</button>';
     }).join('');
-    var status = st.status === 'waiting' ? 'مستنية حد ينضم…' :
-      st.status === 'playing' ? (st.turn === S.me.id ? 'دورك' : 'دور ' + esc(playerName(g, st.turn))) :
-      st.status === 'won' ? ('كسب ' + esc(playerName(g, (st.players || []).find(function (p) { return p.symbol === st.winner; })) || '')) :
-      st.status === 'draw' ? 'تعادل' : '';
-    var joinBtn = (st.status === 'waiting' && !mine) ? '<button class="btn btn--brand btn--block" id="gm-join">انضم للعبة</button>' : '';
-    var players = (st.players || []).map(function (p) { return esc(p.name) + ' (' + p.symbol + ')'; }).join(' ضد ');
-    return '<h3>إكس أو</h3><div class="gm-meta">' + players + '</div>' +
-      '<div class="gm-status">' + status + '</div>' +
-      '<div class="xo">' + board + '</div>' + joinBtn;
+    var joinBtn = (st.status === 'waiting' && !meP)
+      ? '<button class="btn btn--brand btn--block gv__join" id="gm-join">' + esc(T('انضم للعبة', 'Join the game')) + '</button>'
+      : '';
+    var waitHint = (st.status === 'waiting' && meP)
+      ? '<div class="gv__hint">' + esc(T('ابعت اللعبة لحد من الشات وهو يقدر ينضم من الكارت.', 'Anyone in this chat can join from the card.')) + '</div>' : '';
+    var cel = '';
+    if (st.status === 'won' || st.status === 'draw') {
+      var iWon = st.winner && meP && meP.symbol === st.winner;
+      cel = celebrationHTML(g, st, st.status === 'draw'
+        ? { tone: 'draw', icon: GI.draw, title: T('تعادل', 'Draw'), sub: T('محدش كسب الجولة دي', 'Nobody won this one') }
+        : { tone: iWon ? 'win' : 'lose', icon: GI.cup, title: iWon ? T('كسبت!', 'You won!') : (playerName(g, (ps.find(function (p) { return p.symbol === st.winner; }) || {}).id) + ' ' + T('كسب', 'won')), sub: T('لعبة نظيفة', 'Clean game') });
+    }
+    $('#gv-inner').innerHTML =
+      '<div class="gv__glow gv__glow--a"></div><div class="gv__glow gv__glow--b"></div>' +
+      '<div class="gv__top"><button class="gv__x" id="gv-close" aria-label="' + esc(T('قفل', 'Close')) + '">' + GI.close + '</button>' +
+      '<div class="gv__titles"><b>' + esc(gameTitle('xo')) + '</b><small>' + esc(st.status === 'playing' ? T('دور ورا دور', 'Turn by turn') : T('٣×٣', '3×3')) + '</small></div>' +
+      '</div>' +
+      '<div class="gv__body gv__body--center">' +
+      '<div class="gv__players">' + pchipHTML(g, ps[0], st.turn === (ps[0] || {}).id, 0) +
+      '<span class="gv__vs">' + GI.spark + '</span>' + pchipHTML(g, ps[1], st.turn === (ps[1] || {}).id, 1) + '</div>' +
+      turnHTML(g, st) +
+      '<div class="xo__wrap"><div class="xo' + (st.status === 'waiting' ? ' is-idle' : '') + '">' + board + '</div>' +
+      (st.status === 'waiting' ? '<div class="xo__lock"><span class="gv__spinner"></span><b>' + esc(T('مستنية حد ينضم', 'Waiting for a player')) + '</b></div>' : '') + '</div>' + joinBtn + waitHint +
+      '</div>' + cel;
+    wireGame(g);
   }
 
-  function catsHTML(g) {
-    var st = g.state || {};
-    var mine = st.answers && st.answers[S.me.id];
-    var secs = st.endsAt ? Math.max(0, Math.round((st.endsAt - Date.now()) / 1000)) : 0;
-    var head = '<h3>اسم حيوان نبات</h3><div class="gm-meta">الجولة ' + st.round + ' من ' + st.maxRounds + ' · حرف <b class="gm-letter">' + esc(st.letter) + '</b>' +
-      (st.status === 'answering' ? ' · <span id="gm-timer">' + secs + '</span> ثانية' : '') + '</div>';
-    var scores = '<div class="gm-scores">' + (st.players || []).map(function (p) {
-      return '<span>' + esc(p.name) + ': <b>' + (st.scores[p.id] || 0) + '</b></span>';
-    }).join('') + '</div>';
-
-    if (st.status === 'waiting') return head + scores + '<button class="btn btn--brand btn--block" id="gm-join">انضم للعبة</button>';
-    if (st.status === 'answering') {
-      if (mine) return head + scores + '<div class="gm-note">إجاباتك اتسلمت — مستنيين التاني…</div>';
-      return head + scores + st.categories.map(function (c) {
-        return '<label class="field"><span>' + esc(c) + '</span><input id="gm-' + c + '" type="text" placeholder="بحرف ' + esc(st.letter) + '"></label>';
-      }).join('') + '<button class="btn btn--brand btn--block" id="gm-submit" style="margin-top:12px">تسليم</button>';
-    }
-    if (st.status === 'scoring') {
-      var last = st.lastRound || { detail: {} };
-      var rows = st.categories.map(function (c) {
+  var RING_R = 32, RING_C = 2 * Math.PI * RING_R;
+  function ringHTML(secs, total) {
+    var p = Math.max(0, Math.min(1, secs / total));
+    var cls = secs <= 5 ? ' is-danger' : (secs <= 15 ? ' is-warn' : '');
+    return '<div class="ring' + cls + '" id="gm-ring"><svg viewBox="0 0 72 72">' +
+      '<circle class="ring__bg" cx="36" cy="36" r="' + RING_R + '"/>' +
+      '<circle class="ring__fg" id="gm-ringfg" cx="36" cy="36" r="' + RING_R + '" stroke-dasharray="' + RING_C.toFixed(1) + '" stroke-dashoffset="' + (RING_C * (1 - p)).toFixed(1) + '"/>' +
+      '</svg><span class="ring__n" id="gm-timer">' + secs + '</span></div>';
+  }
+  function catsTableHTML(st) {
+    var last = st.lastRound || { detail: {} };
+    var p1 = (st.players || [])[0], p2 = (st.players || [])[1];
+    return '<div class="gvt">' +
+      '<div class="gvt__head"><span>' + esc(T('الفئة', 'Category')) + '</span><span>' + esc(p1 ? p1.name : '') + '</span><span>' + esc(p2 ? p2.name : '') + '</span></div>' +
+      (st.categories || []).map(function (c) {
         var d = last.detail[c] || {};
-        var p1 = st.players[0], p2 = st.players[1];
-        var a1 = d[p1.id] || {}, a2 = p2 ? (d[p2.id] || {}) : {};
-        return '<div class="gm-row"><span class="gm-row__cat">' + esc(c) + '</span><span>' + esc(a1.answer || '—') + ' <b>' + (a1.score || 0) + '</b></span><span>' + esc(a2.answer || '—') + ' <b>' + (a2.score || 0) + '</b></span></div>';
-      }).join('');
-      return head + scores + '<div class="gm-table">' + rows + '</div>' +
-        '<button class="btn btn--brand btn--block" id="gm-next" style="margin-top:12px">' + (st.round >= st.maxRounds ? 'خلاص النتيجة' : 'الجولة اللي بعدها') + '</button>';
+        var a1 = (p1 && d[p1.id]) || {}, a2 = (p2 && d[p2.id]) || {};
+        var s1 = a1.score || 0, s2 = a2.score || 0;
+        return '<div class="gvt__row">' +
+          '<span class="gvt__cat">' + esc(c) + '</span>' +
+          '<span class="gvt__cell"><i class="gvt__ans' + (a1.answer ? '' : ' is-empty') + '">' + esc(a1.answer || '—') + '</i><b class="gvt__pts' + (s1 ? ' is-on' : '') + '">' + s1 + '</b></span>' +
+          '<span class="gvt__cell"><i class="gvt__ans' + (a2.answer ? '' : ' is-empty') + '">' + esc(a2.answer || '—') + '</i><b class="gvt__pts' + (s2 ? ' is-on' : '') + '">' + s2 + '</b></span></div>';
+      }).join('') + '</div>';
+  }
+  function paintCats(g) {
+    var st = g.state || {};
+    var ps = st.players || [];
+    var meP = ps.find(function (p) { return p.id === S.me.id; });
+    var secs = st.endsAt ? Math.max(0, Math.round((st.endsAt - Date.now()) / 1000)) : 0;
+    var body = '';
+    if (st.status === 'waiting') {
+      body = '<div class="gv__hint gv__hint--mid">' + esc(T('اللعبة هتبدأ أول ما حد ينضم من الشات.', 'The game starts as soon as someone joins from the chat.')) + '</div>' +
+        '<button class="btn btn--brand btn--block gv__join" id="gm-join">' + esc(T('انضم للعبة', 'Join the game')) + '</button>';
+    } else if (st.status === 'answering') {
+      if (st.answers && st.answers[S.me.id]) {
+        body = '<div class="gv__waitcard"><span class="gv__spinner"></span><b>' + esc(T('إجاباتك اتسلمت', 'Answers sent')) + '</b>' +
+          '<small>' + esc(T('مستنيين اللاعب التاني يخلص…', 'Waiting for the other player…')) + '</small></div>';
+      } else {
+        body = '<div class="gv__form">' + (st.categories || []).map(function (c, i) {
+          return '<label class="gvf"><span class="gvf__n">' + (i + 1) + '</span><span class="gvf__lab">' + esc(c) + '</span>' +
+            '<input id="gm-' + esc(c) + '" type="text" autocomplete="off" placeholder="' + esc(T('بحرف ', 'starts with ') + st.letter) + '"></label>';
+        }).join('') + '</div>' +
+          '<button class="btn btn--brand btn--block gv__submit" id="gm-submit">' + GI.check + ' ' + esc(T('تسليم الإجابات', 'Submit answers')) + '</button>';
+      }
+    } else if (st.status === 'scoring') {
+      body = catsTableHTML(st) +
+        '<button class="btn btn--brand btn--block gv__submit" id="gm-next">' + esc(st.round >= st.maxRounds ? T('شوف النتيجة', 'See result') : T('الجولة اللي بعدها', 'Next round')) + '</button>';
     }
-    return head + scores + '<div class="gm-note">اللعبة خلصت 🎉</div>';
+    var cel = '';
+    if (st.status === 'done') {
+      var sc = st.scores || {};
+      var ids = Object.keys(sc).map(Number);
+      var top = ids.sort(function (a, b) { return (sc[b] || 0) - (sc[a] || 0); })[0];
+      var draw = ids.length === 2 && sc[ids[0]] === sc[ids[1]];
+      cel = celebrationHTML(g, st, {
+        tone: draw ? 'draw' : (top === S.me.id ? 'win' : 'lose'),
+        icon: draw ? GI.draw : GI.cup,
+        title: draw ? T('تعادل', 'Draw') : (top === S.me.id ? T('كسبت!', 'You won!') : (playerName(g, top) + ' ' + T('كسب', 'won'))),
+        sub: ps.map(function (p) { return p.name + ' ' + (sc[p.id] || 0); }).join(' · ')
+      });
+    }
+    var roundPill = '<span class="gv__pill">' + esc(T('جولة', 'Round')) + ' ' + (st.round || 1) + '/' + (st.maxRounds || 3) + '</span>';
+    var letterBox = st.status === 'answering' || st.status === 'scoring' || st.status === 'done'
+      ? '<div class="gv__letter"><small>' + esc(T('الحرف', 'Letter')) + '</small><b>' + esc(st.letter || '') + '</b></div>' : '';
+    $('#gv-inner').innerHTML =
+      '<div class="gv__glow gv__glow--a"></div><div class="gv__glow gv__glow--b"></div>' +
+      '<div class="gv__top"><button class="gv__x" id="gv-close" aria-label="' + esc(T('قفل', 'Close')) + '">' + GI.close + '</button>' +
+      '<div class="gv__titles"><b>' + esc(gameTitle('categories')) + '</b><small>' + esc(T('٦٠ ثانية لكل جولة', '60 seconds a round')) + '</small></div>' +
+      '</div>' +
+      '<div class="gv__body">' +
+      '<div class="gv__players">' + pchipHTML(g, ps[0], false, 0) + '<span class="gv__vs">' + GI.spark + '</span>' + pchipHTML(g, ps[1], false, 1) + '</div>' +
+      '<div class="gv__roundrow">' + roundPill + (st.status === 'answering' ? ringHTML(secs, 60) : '') + letterBox + '</div>' +
+      body + '</div>' + cel;
+    wireGame(g);
+    tickRing(g);
+  }
+  function tickRing(g) {
+    clearInterval(window.__gmTimer);
+    if (!g.state || !g.state.endsAt) return;
+    var total = 60;
+    window.__gmTimer = setInterval(function () {
+      var n = $('#gm-timer'), fg = $('#gm-ringfg');
+      if (!n || !fg) { clearInterval(window.__gmTimer); return; }
+      var left = Math.max(0, Math.round((g.state.endsAt - Date.now()) / 1000));
+      n.textContent = left;
+      fg.setAttribute('stroke-dashoffset', (RING_C * (1 - left / total)).toFixed(1));
+      var ring = $('#gm-ring');
+      if (ring) {
+        ring.classList.toggle('is-warn', left <= 15 && left > 5);
+        ring.classList.toggle('is-danger', left <= 5);
+      }
+      if (!left) {
+        clearInterval(window.__gmTimer);
+        api('/api/games/' + g.id).then(function (r) {
+          S.games[r.game.id] = r.game;
+          if (S.gvGame === r.game.id) openGame(r.game.id);
+        }).catch(function () {});
+      }
+    }, 500);
   }
 
+  function afterGameUpdate(oldG, ng) {
+    S.games[ng.id] = ng;
+    var was = (oldG.state || {}).status, now = (ng.state || {}).status;
+    if (was !== now) {
+      if (now === 'won' || now === 'draw' || now === 'done') { buzz([16, 60, 16, 60, 26]); beep('recv'); }
+      else if (now === 'scoring') { buzz([12, 50, 12]); beep('recv'); }
+    }
+    if (S.gvGame === ng.id) openGame(ng.id); else renderMessages();
+  }
   function wireGame(g) {
     if (!g) return;
-    $$('#sheet-panel [data-cell]').forEach(function (b) {
+    if ($('#gv-close')) $('#gv-close').onclick = function () { closeGame(); };
+    if ($('#cel-close')) $('#cel-close').onclick = function () { closeGame(); };
+    if ($('#cel-again')) $('#cel-again').onclick = function () { buzz(10); startGame(g.kind); };
+    $$('#gv [data-cell]').forEach(function (b) {
       b.onclick = function () {
+        if (b.classList.contains('is-x') || b.classList.contains('is-o') || b.disabled) return;
+        buzz(12);
+        b.classList.add('is-pop');
         api('/api/games/' + g.id + '/move', { body: { action: 'move', index: Number(b.getAttribute('data-cell')) } })
-          .then(function (r) { S.games[r.game.id] = r.game; openGame(r.game.id); })
-          .catch(function (e) { toast(e.message); });
+          .then(function (r) { afterGameUpdate(g, r.game); })
+          .catch(function (e) { buzz([8, 26, 8]); toast(e.message); });
       };
     });
     if ($('#gm-join')) $('#gm-join').onclick = function () {
-      api('/api/games/' + g.id + '/join', { body: {} }).then(function (r) { S.games[r.game.id] = r.game; openGame(r.game.id); })
+      buzz(10);
+      api('/api/games/' + g.id + '/join', { body: {} }).then(function (r) { afterGameUpdate(g, r.game); })
         .catch(function (e) { toast(e.message); });
     };
     if ($('#gm-submit')) $('#gm-submit').onclick = function () {
       var answers = {};
-      (g.state.categories || []).forEach(function (c) { var el = $('#gm-' + c); answers[c] = el ? el.value : ''; });
+      ((g.state || {}).categories || []).forEach(function (c) { var el = $('#gm-' + c); answers[c] = el ? el.value : ''; });
+      buzz(14);
       api('/api/games/' + g.id + '/move', { body: { action: 'submit', answers: answers } })
-        .then(function (r) { S.games[r.game.id] = r.game; openGame(r.game.id); })
+        .then(function (r) { afterGameUpdate(g, r.game); })
         .catch(function (e) { toast(e.message); });
     };
     if ($('#gm-next')) $('#gm-next').onclick = function () {
+      buzz(10);
       api('/api/games/' + g.id + '/move', { body: { action: 'next' } })
-        .then(function (r) { S.games[r.game.id] = r.game; openGame(r.game.id); })
+        .then(function (r) { afterGameUpdate(g, r.game); })
         .catch(function (e) { toast(e.message); });
     };
-    if ($('#gm-timer') && g.state.endsAt) {
-      clearInterval(window.__gmTimer);
-      window.__gmTimer = setInterval(function () {
-        var el = $('#gm-timer'); if (!el) { clearInterval(window.__gmTimer); return; }
-        var left = Math.max(0, Math.round((g.state.endsAt - Date.now()) / 1000));
-        el.textContent = left;
-        if (!left) { clearInterval(window.__gmTimer); api('/api/games/' + g.id).then(function (r) { S.games[r.game.id] = r.game; if (S.sheetGame === r.game.id) openGame(r.game.id); }).catch(function () {}); }
-      }, 1000);
-    }
   }
 
   function bubbleHTML(m) {
     var mine = S.me && m.sender && m.sender.id === S.me.id;
     var cls = 'msg ' + (mine ? 'msg--out' : 'msg--in') + (m.deleted ? ' msg--deleted' : '');
     if (m.type === 'deleted') {
-      return '<div class="' + cls + '" data-msg="' + m.id + '"><div class="bubble">🚫 رسالة محذوفة</div></div>';
+      return '<div class="' + cls + '" data-msg="' + m.id + '"><div class="bubble bubble--deleted">' + UI.block + ' ' + esc(T('رسالة محذوفة', 'Deleted message')) + '</div></div>';
     }
     var inner = '';
     if (m.reply) {
       inner += '<div class="reply-quote" data-reply="' + m.reply.id + '"><b>' + esc(m.reply.senderName) + '</b><span>' +
-        esc(m.reply.type === 'text' ? m.reply.body : m.reply.type === 'image' ? '📷 صورة' : m.reply.type === 'video' ? '🎬 فيديو' : m.reply.type === 'audio' ? '🎤 رسالة صوتية' : (m.reply.file_name || '📎 ملف')) +
+        esc(m.reply.type === 'text' ? m.reply.body : m.reply.type === 'image' ? T('صورة', 'Photo') : m.reply.type === 'video' ? T('فيديو', 'Video') : m.reply.type === 'audio' ? T('رسالة صوتية', 'Voice message') : (m.reply.file_name || T('ملف', 'File'))) +
         '</span></div>';
     }
     if (S.chat && S.chat.type === 'group' && !mine) inner += '<div class="bubble__sender">' + esc(m.sender.name) + '</div>';
@@ -704,7 +905,7 @@
       }).join('') + '</div>';
     }
 
-    if (m.forwarded) inner += '<div class="bubble__fwd">↪ محوّلة</div>';
+    if (m.forwarded) inner += '<div class="bubble__fwd">' + esc(T('محوّلة', 'Forwarded')) + '</div>';
     inner += '<div class="bubble__meta">' + (m.pinned ? '<span class="edited">مثبتة · </span>' : '') + timeStr(m.createdAt) + (m.editedAt ? ' · <span class="edited">معدّلة</span>' : '') + (mine ? ticksHTML(m) : '') + '</div>';
     return '<div class="' + cls + '" data-msg="' + m.id + '">' +
       (mine ? '' : avatarHTML(m.sender, 'avatar avatar--sm')) +
@@ -879,7 +1080,7 @@
       S.games[m.game.id] = m.game;
       if (S.chat && S.chat.id === m.chatId) {
         renderMessages();
-        if (S.sheetGame === m.game.id) openGame(m.game.id);
+        if (S.gvGame === m.game.id) openGame(m.game.id);
       }
     } else if (m.type === 'message-update') {
       var i = S.messages.findIndex(function (x) { return x.id === m.message.id; });
@@ -1127,53 +1328,6 @@
     };
   }
 
-  function convMenu() {
-    if (!S.chat) return;
-    var isGroup = S.chat.type === 'group';
-    openSheet('<h3>' + esc(S.chat.title) + '</h3>' +
-      '<button class="row" id="cm-mute">' + (S.chat.muted ? 'إلغاء الكتم' : 'كتم المحادثة') + '</button>' +
-      '<button class="row" id="cm-search">بحث في المحادثة</button>' +
-      (isGroup ? '<button class="row" id="cm-add">إضافة أعضاء</button>' : '<button class="row" id="cm-block">' + (S.chatBlocked ? 'إلغاء الحظر' : 'حظر المستخدم') + '</button>') +
-      '<button class="row" id="cm-report">الإبلاغ عن مشكلة</button>' +
-      '<div class="sep"></div>' +
-      (isGroup ? '<button class="row row--danger" id="cm-leave">مغادرة الجروب</button>' : '') +
-      '<button class="row row--danger" id="cm-clear">حذف الرسايل من عندي</button>');
-    $('#cm-mute').onclick = function () {
-      api('/api/chats/' + S.chat.id + '/mute', { body: { muted: !S.chat.muted } }).then(function (r) {
-        S.chat = r.chat; loadChats(); closeSheet(); toast(r.chat.muted ? 'المحادثة اتكتمت' : 'الكتم اتلغى');
-      });
-    };
-    $('#cm-search').onclick = function () { closeSheet(); $('#conv-search-bar').classList.remove('hidden'); $('#conv-search-input').focus(); };
-    $('#cm-report').onclick = function () {
-      closeSheet();
-      openModal('<h3>الإبلاغ</h3><p style="font-size:13px;color:var(--muted)">اكتب المشكلة وهتوصل للإدارة.</p>' +
-        '<textarea class="ta" id="rp-text" placeholder="تفاصيل المشكلة"></textarea>' +
-        '<div class="field--row" style="margin-top:12px"><button class="btn btn--brand" id="rp-send">إرسال البلاغ</button><button class="btn btn--ghost" id="rp-cancel">إلغاء</button></div>');
-      $('#rp-cancel').onclick = closeModal;
-      $('#rp-send').onclick = function () {
-        var last = S.messages[S.messages.length - 1];
-        api('/api/reports', { body: { messageId: last ? last.id : null, reason: $('#rp-text').value } })
-          .then(function () { closeModal(); toast('تم إرسال البلاغ'); })
-          .catch(function (e) { toast(e.message); });
-      };
-    };
-    if (isGroup) {
-      $('#cm-add').onclick = function () { closeSheet(); addMembersSheet(); };
-      $('#cm-leave').onclick = function () {
-        api('/api/chats/' + S.chat.id + '/leave', { body: {} }).then(function () {
-          closeSheet(); S.chat = null; $('#conv').classList.add('hidden'); $('#empty').classList.remove('hidden');
-          $('#app').classList.remove('has-conv'); loadChats();
-        });
-      };
-    } else if (S.chat.other) {
-      $('#cm-block').onclick = function () {
-        api('/api/users/' + S.chat.other.id + '/block', { body: { blocked: !S.chatBlocked } }).then(function () {
-          S.chatBlocked = !S.chatBlocked; closeSheet(); toast(S.chatBlocked ? 'المستخدم اتحظر' : 'الحظر اتلغى');
-        });
-      };
-    }
-    $('#cm-clear').onclick = function () { closeSheet(); toast('لسه مش متاح — بنشتغل عليه'); };
-  }
 
   function addMembersSheet() {
     openSheet('<h3>إضافة أعضاء</h3><div id="am-list" class="searchlist"></div><button class="btn btn--brand btn--block" id="am-add" style="margin-top:10px">إضافة</button>');
@@ -1302,7 +1456,7 @@
 
   function pinSheet() {
     openSheet('<h3>الرسائل المثبتة</h3>' + ((S.pins || []).length ? S.pins.map(function (p) {
-      return '<div class="member-row"><div style="flex:1"><div style="font-size:13.5px">' + esc(p.type === 'text' ? p.body : '📎 مرفق') + '</div>' +
+      return '<div class="member-row"><div style="flex:1"><div style="font-size:13.5px">' + esc(p.type === 'text' ? p.body : T('مرفق', 'Attachment')) + '</div>' +
         '<div style="font-size:11px;color:var(--muted)">' + esc(p.sender.name) + '</div></div>' +
         '<button class="btn btn--ghost btn--sm" data-unpin="' + p.id + '">إلغاء</button></div>';
     }).join('') : '<p style="color:var(--muted);font-size:13px">مفيش رسائل مثبتة</p>'));
@@ -1314,33 +1468,67 @@
     });
   }
 
+  var UI = {
+    gear: '<svg class="ico ico--row" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="3.4"/><path d="M12 3.2v2.2M12 18.6v2.2M20.8 12h-2.2M5.4 12H3.2M18.2 5.8l-1.6 1.6M7.4 16.6l-1.6 1.6M18.2 18.2l-1.6-1.6M7.4 7.4L5.8 5.8"/></svg>',
+    star: '<svg class="ico ico--row" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.6l2.6 5.3 5.8.8-4.2 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.2-4.1 5.8-.8z"/></svg>',
+    pin: '<svg class="ico ico--row" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9.5 3.5h5l-.8 4.6 3.3 3.4H7l3.3-3.4z"/><path d="M12 11.5v9"/></svg>',
+    search: '<svg class="ico ico--row" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="11" cy="11" r="6.2"/><path d="M15.6 15.6l4 4"/></svg>',
+    archive: '<svg class="ico ico--row" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="4.5" width="17" height="4" rx="1.4"/><path d="M5.2 8.5v9.2c0 .9.7 1.6 1.6 1.6h10.4c.9 0 1.6-.7 1.6-1.6V8.5"/><path d="M9.8 12.5h4.4"/></svg>',
+    unarchive: '<svg class="ico ico--row" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12.5V19a1.5 1.5 0 0 0 1.5 1.5h13A1.5 1.5 0 0 0 20 19v-6.5"/><path d="M8.5 9.5L12 6l3.5 3.5"/><path d="M12 6v8.5"/></svg>',
+    hourglass: '<svg class="ico ico--row" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M7 3.5h10M7 20.5h10"/><path d="M8 3.5v3.2c0 1.6 1.4 2.8 4 5.3-2.6 2.5-4 3.7-4 5.3v3.2"/><path d="M16 3.5v3.2c0 1.6-1.4 2.8-4 5.3 2.6 2.5 4 3.7 4 5.3v3.2"/></svg>',
+    download: '<svg class="ico ico--row" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.5v11"/><path d="M7.8 10.5L12 14.7l4.2-4.2"/><path d="M4.5 18.5h15"/></svg>',
+    megaphone: '<svg class="ico ico--row" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 10v4l9 4.5V5.5z"/><path d="M12.5 5.5L20 3v18l-7.5-2.5"/></svg>',
+    chart: '<svg class="ico ico--row" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="12" width="3.6" height="8" rx="1.2"/><rect x="10.2" y="6" width="3.6" height="14" rx="1.2"/><rect x="16.4" y="9.5" width="3.6" height="10.5" rx="1.2"/></svg>',
+    clock: '<svg class="ico ico--row" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.2"/><path d="M12 7.5V12l3.2 2"/></svg>',
+    link: '<svg class="ico ico--row" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10.5 13.5a3.8 3.8 0 0 0 5.4 0l2.6-2.6a3.8 3.8 0 0 0-5.4-5.4L11.7 6.9"/><path d="M13.5 10.5a3.8 3.8 0 0 0-5.4 0l-2.6 2.6a3.8 3.8 0 0 0 5.4 5.4l1.3-1.3"/></svg>',
+    users: '<svg class="ico ico--row" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8.5" r="3.2"/><path d="M3.6 19.5c0-3 2.4-5.2 5.4-5.2s5.4 2.2 5.4 5.2"/><path d="M16.4 5.8a3 3 0 0 1 0 5.6"/><path d="M17.6 14.6c1.7.6 2.8 2.3 2.8 4.3"/></svg>',
+    plus: '<svg class="ico ico--row" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>',
+    block: '<svg class="ico ico--row" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="8.2"/><path d="M6.4 6.4l11.2 11.2"/></svg>',
+    unblock: '<svg class="ico ico--row" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.2"/><path d="M8.4 12.2l2.6 2.6 4.6-5.2"/></svg>',
+    warn: '<svg class="ico ico--row" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4.2l8.2 14.6H3.8z"/><path d="M12 9.5v4.2"/><circle cx="12" cy="16.4" r=".9" fill="currentColor" stroke="none"/></svg>',
+    door: '<svg class="ico ico--row" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10 4.5H6.5A1.5 1.5 0 0 0 5 6v12a1.5 1.5 0 0 0 1.5 1.5H10"/><path d="M14.5 8.5L18 12l-3.5 3.5"/><path d="M18 12H9.5"/></svg>',
+    bellOff: '<svg class="ico ico--row" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9a6 6 0 0 1 9.3-5"/><path d="M18 12.5V14l1.5 2.5H8"/><path d="M10 18a2 2 0 0 0 4 0"/><path d="M4 4l16 16"/></svg>',
+    folder: '<svg class="ico ico--row" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 7.5A1.5 1.5 0 0 1 5 6h4l2 2.5h8a1.5 1.5 0 0 1 1.5 1.5v8A1.5 1.5 0 0 1 19 19.5H5A1.5 1.5 0 0 1 3.5 18z"/></svg>',
+    image: '<svg class="ico ico--row" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="4.5" width="17" height="15" rx="2.6"/><circle cx="9" cy="10" r="1.8"/><path d="M4.5 17l4.6-4.4 3.4 3 2.6-2.2 4.4 4"/></svg>',
+    video: '<svg class="ico ico--row" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="6" width="12.5" height="12" rx="2.6"/><path d="M15.5 11l5-3v8l-5-3z"/></svg>',
+    mic: '<svg class="ico ico--row" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="9.2" y="3.5" width="5.6" height="10" rx="2.8"/><path d="M6.5 11.5a5.5 5.5 0 0 0 11 0"/><path d="M12 17v3.5"/></svg>',
+    file: '<svg class="ico ico--row" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3.5H7.5A1.5 1.5 0 0 0 6 5v14a1.5 1.5 0 0 0 1.5 1.5h9A1.5 1.5 0 0 0 18 19V7.5z"/><path d="M14 3.5V7.5H18"/></svg>',
+    close: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg>',
+    check: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 12.5l5 5 10-11"/></svg>',
+    game: '<svg class="ico ico--row" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="7" width="19" height="10" rx="4"/><path d="M7 10.5v3M5.5 12h3"/><circle cx="16" cy="11" r="1"/><circle cx="18.5" cy="13.5" r="1"/></svg>'
+  };
+
   function convMenu() {
     if (!S.chat) return;
     var isGroup = S.chat.type === 'group';
     openSheet('<h3>' + esc(S.chat.title) + '</h3>' +
-      '<button class="row" id="cm-games">🎮 ألعاب</button>' +
-      '<button class="row" id="cm-settings">⚙️ إعدادات المحادثة</button>' +
-      '<button class="row" id="cm-fav">' + (S.chat.favorite ? '⭐ إزالة من المفضلة' : '⭐ ضيف للمفضلة') + '</button>' +
-      '<button class="row" id="cm-pins">📌 الرسائل المثبتة</button>' +
-      '<button class="row" id="cm-search">🔍 بحث في المحادثة</button>' +
-      '<div style="padding:6px 8px"><div style="font-size:12.5px;color:var(--muted);margin-bottom:4px">الإشعارات</div>' +
+      '<button class="row" id="cm-games">' + UI.game + ' ' + esc(T('ألعاب', 'Games')) + '</button>' +
+      '<button class="row" id="cm-settings">' + UI.gear + ' ' + esc(T('إعدادات المحادثة', 'Chat settings')) + '</button>' +
+      '<button class="row" id="cm-fav">' + UI.star + ' ' + esc(S.chat.favorite ? T('إزالة من المفضلة', 'Remove from favorites') : T('ضيف للمفضلة', 'Add to favorites')) + '</button>' +
+      '<button class="row" id="cm-pins">' + UI.pin + ' ' + esc(T('الرسائل المثبتة', 'Pinned messages')) + '</button>' +
+      '<button class="row" id="cm-search">' + UI.search + ' ' + esc(T('بحث في المحادثة', 'Search in chat')) + '</button>' +
+      '<div class="sheet__sub">' + esc(T('الإشعارات', 'Notifications')) + '</div>' +
         '<div class="seg" id="cm-notify">' +
-          '<button data-n="all" class="' + (S.chat.notify === 'all' ? 'is-on' : '') + '">الكل</button>' +
-          '<button data-n="mentions" class="' + (S.chat.notify === 'mentions' ? 'is-on' : '') + '">الإشارات</button>' +
-          '<button data-n="none" class="' + (S.chat.notify === 'none' ? 'is-on' : '') + '">مكتوم</button>' +
-        '</div></div>' +
-      '<button class="row" id="cm-archive">' + (S.chat.archived ? '📤 إلغاء الأرشفة' : '🗄 أرشفة المحادثة') + '</button>' +
-      '<button class="row" id="cm-disappear">⏳ ' + (S.lang === 'en'
-        ? 'Disappearing messages: ' + (S.chat.disappear ? Math.round(S.chat.disappear / 60) + ' min' : 'off')
-        : 'رسائل تختفي: ' + (S.chat.disappear ? Math.round(S.chat.disappear / 60) + ' دقيقة' : 'مقفولة')) + '</button>' +
-      '<button class="row" id="cm-export">⬇️ تصدير المحادثة</button>' +
-      '<button class="row" id="cm-channels">📣 القنوات العامة</button>' +
-      '<button class="row" id="cm-poll">📊 استطلاع رأي</button>' +
-      '<button class="row" id="cm-schedule">⏰ جدولة رسالة</button>' +
-      (isGroup ? '<button class="row" id="cm-invite">🔗 لينك دعوة</button><button class="row" id="cm-members">👥 الأعضاء والصلاحيات</button><button class="row" id="cm-add">➕ إضافة أعضاء</button>' : '<button class="row" id="cm-block">' + (S.chatBlocked ? '✅ إلغاء الحظر' : '🚫 حظر المستخدم') + '</button>') +
-      '<button class="row" id="cm-report">⚠️ الإبلاغ عن مشكلة</button>' +
+          '<button data-n="all" class="' + (S.chat.notify === 'all' ? 'is-on' : '') + '">' + esc(T('الكل', 'All')) + '</button>' +
+          '<button data-n="mentions" class="' + (S.chat.notify === 'mentions' ? 'is-on' : '') + '">' + esc(T('الإشارات', 'Mentions')) + '</button>' +
+          '<button data-n="none" class="' + (S.chat.notify === 'none' ? 'is-on' : '') + '">' + esc(T('مكتوم', 'Muted')) + '</button>' +
+        '</div>' +
+      '<button class="row" id="cm-archive">' + (S.chat.archived ? UI.unarchive + ' ' + esc(T('إلغاء الأرشفة', 'Unarchive')) : UI.archive + ' ' + esc(T('أرشفة المحادثة', 'Archive chat'))) + '</button>' +
+      '<button class="row" id="cm-disappear">' + UI.hourglass + ' ' + esc(S.chat.disappear
+        ? T('رسائل تختفي: ' + Math.round(S.chat.disappear / 60) + ' دقيقة', 'Disappearing messages: ' + Math.round(S.chat.disappear / 60) + ' min')
+        : T('رسائل تختفي: مقفولة', 'Disappearing messages: off')) + '</button>' +
+      '<button class="row" id="cm-export">' + UI.download + ' ' + esc(T('تصدير المحادثة', 'Export chat')) + '</button>' +
+      '<button class="row" id="cm-channels">' + UI.megaphone + ' ' + esc(T('القنوات العامة', 'Public channels')) + '</button>' +
+      '<button class="row" id="cm-poll">' + UI.chart + ' ' + esc(T('استطلاع رأي', 'Create poll')) + '</button>' +
+      '<button class="row" id="cm-schedule">' + UI.clock + ' ' + esc(T('جدولة رسالة', 'Schedule message')) + '</button>' +
+      (isGroup
+        ? '<button class="row" id="cm-invite">' + UI.link + ' ' + esc(T('لينك دعوة', 'Invite link')) + '</button>' +
+          '<button class="row" id="cm-members">' + UI.users + ' ' + esc(T('الأعضاء والصلاحيات', 'Members & permissions')) + '</button>' +
+          '<button class="row" id="cm-add">' + UI.plus + ' ' + esc(T('إضافة أعضاء', 'Add members')) + '</button>'
+        : '<button class="row" id="cm-block">' + (S.chatBlocked ? UI.unblock + ' ' + esc(T('إلغاء الحظر', 'Unblock')) : UI.block + ' ' + esc(T('حظر المستخدم', 'Block user'))) + '</button>') +
+      '<button class="row" id="cm-report">' + UI.warn + ' ' + esc(T('الإبلاغ عن مشكلة', 'Report a problem')) + '</button>' +
       '<div class="sep"></div>' +
-      (isGroup ? '<button class="row row--danger" id="cm-leave">🚪 مغادرة الجروب</button>' : ''));
+      (isGroup ? '<button class="row row--danger" id="cm-leave">' + UI.door + ' ' + esc(T('مغادرة الجروب', 'Leave group')) + '</button>' : ''));
     $('#cm-games').onclick = function () { closeSheet(); gamesSheet(); };
     $('#cm-settings').onclick = function () { closeSheet(); chatSettingsSheet(); };
     $('#cm-fav').onclick = function () {
@@ -1430,7 +1618,7 @@
       document.body.appendChild(el);
     }
     el.innerHTML =
-      '<div class="admin__head"><button class="icon-btn" id="ad-close" aria-label="زر">✕</button><h2>لوحة الإدارة</h2></div>' +
+      '<div class="admin__head"><button class="icon-btn" id="ad-close" aria-label="زر">' + UI.close + '</button><h2>لوحة الإدارة</h2></div>' +
       '<div class="admin__body">' +
         '<div class="admin__tabs">' +
           '<button class="admin__tab" data-t="stats">إحصائيات</button>' +
@@ -1536,7 +1724,7 @@
       }
       function openUserFile(id) {
         body.innerHTML = '<div class="card"><div class="field--row" style="align-items:center;gap:10px">' +
-          '<button class="btn btn--ghost btn--sm" id="uf-back">→ رجوع</button><h4 style="margin:0;flex:1">ملف المستخدم</h4></div>' +
+          '<button class="btn btn--ghost btn--sm" id="uf-back">رجوع</button><h4 style="margin:0;flex:1">ملف المستخدم</h4></div>' +
           '<div id="uf-body" style="margin-top:12px;color:var(--muted);font-size:13px">جاري التحميل…</div></div>';
         $('#uf-back').onclick = loadUsers;
         api('/api/admin/users/' + id).then(function (r) {
@@ -1575,7 +1763,7 @@
             '<h5 class="uf-h">آخر الرسائل</h5>' +
             (r.recent.length ? r.recent.map(function (m) {
               return '<div class="uf-msg"><div class="uf-msg__meta">' + esc(m.chatTitle) + ' • ' + ufDate(m.createdAt) + '</div>' +
-                '<div>' + (m.deleted ? '<i>رسالة محذوفة</i>' : esc((m.body || '').slice(0, 140) || (m.file ? '📎 ' + m.file.name : ''))) + '</div></div>';
+                '<div>' + (m.deleted ? '<i>رسالة محذوفة</i>' : esc((m.body || '').slice(0, 140) || (m.file ? m.file.name : ''))) + '</div></div>';
             }).join('') : '<div class="uf-empty">مفيش رسائل</div>') +
             '<h5 class="uf-h">المرفقات</h5>' +
             (r.attachments.length ? r.attachments.map(function (f) {
@@ -2283,7 +2471,7 @@
   /* ---------- مجلدات ---------- */
   function foldersSheet() {
     openSheet('<h3>المجلدات</h3>' + ((S.folders || []).length ? S.folders.map(function (f) {
-      return '<div class="member-row"><div style="flex:1">' + esc(f.emoji || '📁') + ' ' + esc(f.name) + '<div style="font-size:11px;color:var(--muted)">' + f.chatIds.length + ' محادثة</div></div>' +
+      return '<div class="member-row"><div style="flex:1">' + (f.emoji ? esc(f.emoji) + ' ' : UI.folder + ' ') + esc(f.name) + '<div style="font-size:11px;color:var(--muted)">' + f.chatIds.length + ' محادثة</div></div>' +
         '<button class="btn btn--danger btn--sm" data-delf="' + f.id + '">حذف</button></div>';
     }).join('') : '<p style="color:var(--muted);font-size:13px">مفيش مجلدات</p>') +
       '<div class="sep"></div>' +
@@ -2454,7 +2642,7 @@
     'افتح بالبصمة': 'Unlock with fingerprint', 'مثال: example_user': 'e.g. example_user', 'اسمك': 'Your name',
     '٦ حروف على الأقل': '6 characters minimum', 'دور على محادثة أو حد…': 'Search chats or people…',
     'دور في الرسايل…': 'Search messages…', 'خيارات': 'Options', 'مفيش محادثات مؤرشفة': 'No archived chats',
-    'مفيش محادثات لسه. اضغط ✚ وابدأ.': 'No chats yet. Tap + to start.', 'بيكتب دلوقتي…': 'typing…',
+    'مفيش محادثات لسه. اضغط + وابدأ.': 'No chats yet. Tap + to start.', 'بيكتب دلوقتي…': 'typing…',
     'رسالة محذوفة': 'Deleted message', 'ملف': 'File', 'صورة': 'Photo', 'فيديو': 'Video', 'رسالة صوتية': 'Voice message',
     'الملف أكبر من ٢٥ ميجا': 'File is larger than 25 MB', 'بيترفع…': 'Uploading…', 'تم الإرسال': 'Sent',
     'الحالة اتغيرت': 'Status updated', 'المظهر حسب إعداد الجهاز': 'Theme follows device', 'الوضع النهاري': 'Light mode',
@@ -2563,7 +2751,7 @@
     function paint() {
       var it = g.items[idx];
       el.innerHTML = '<div class="storyview__bar"><i></i></div>' +
-        '<div class="storyview__head"><div style="font-weight:700">' + esc(g.user.name) + '</div><div style="margin-inline-start:auto;cursor:pointer" id="sv-close">✕</div></div>' +
+        '<div class="storyview__head"><div style="font-weight:700">' + esc(g.user.name) + '</div><div style="margin-inline-start:auto;cursor:pointer" id="sv-close">' + UI.close + '</div></div>' +
         '<div class="storyview__body">' + (it.type === 'video'
           ? '<video src="' + esc(it.url) + '" autoplay playsinline></video>'
           : '<img src="' + esc(it.url) + '">') + '</div>' +

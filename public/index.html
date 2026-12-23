@@ -142,11 +142,11 @@
         <button type="submit" class="composer__send" id="btn-send" aria-label="إرسال"><svg class="ico ico--flip" viewBox="0 0 24 24" fill="currentColor"><path d="M3.4 20.4l17.5-8.4L3.4 3.6 3.3 10l11 2-11 2z"/></svg></button>
       </form>
       <div id="attach-menu" class="attach hidden">
-        <button data-pick="camera" class="native-only">📸 كاميرا</button>
-        <button data-pick="image">📷 صورة</button>
-        <button data-pick="video">🎬 فيديو</button>
-        <button data-pick="audio">🎵 صوت</button>
-        <button data-pick="file">📎 ملف</button>
+        <button data-pick="camera" class="native-only"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 8.5A1.8 1.8 0 0 1 5.3 6.7h2L8.5 4.5h7l1.2 2.2h2a1.8 1.8 0 0 1 1.8 1.8v9.3a1.8 1.8 0 0 1-1.8 1.8H5.3a1.8 1.8 0 0 1-1.8-1.8z"/><circle cx="12" cy="13" r="3.4"/></svg> كاميرا</button>
+        <button data-pick="image"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="4.5" width="17" height="15" rx="2.6"/><circle cx="9" cy="10" r="1.8"/><path d="M4.5 17l4.6-4.4 3.4 3 2.6-2.2 4.4 4"/></svg> صورة</button>
+        <button data-pick="video"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="6" width="12.5" height="12" rx="2.6"/><path d="M15.5 11l5-3v8l-5-3z"/></svg> فيديو</button>
+        <button data-pick="audio"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V6.5l9-2V16"/><circle cx="6.6" cy="18" r="2.4"/><circle cx="15.6" cy="16" r="2.4"/></svg> صوت</button>
+        <button data-pick="file"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3.5H7.5A1.5 1.5 0 0 0 6 5v14a1.5 1.5 0 0 0 1.5 1.5h9A1.5 1.5 0 0 0 18 19V7.5z"/><path d="M14 3.5V7.5H18"/></svg> ملف</button>
       </div>
     </section>
   </main>
@@ -154,6 +154,7 @@
 
 <!-- أوراق منبثقة -->
 <div id="sheet" class="sheet hidden"><div class="sheet__panel" id="sheet-panel"></div></div>
+<div id="gv" class="gv hidden"><div class="gv__panel" id="gv-inner"></div></div>
 <div id="modal" class="modal hidden"><div class="modal__card" id="modal-card"></div></div>
 <div id="toast" class="toast"></div>
 <div id="install-banner" class="banner hidden">
@@ -162,7 +163,7 @@
     <div class="banner__sub" id="bn-sub">يفتح زي أي تطبيق، من غير شريط عنوان.</div>
   </div>
   <button class="btn btn--brand btn--sm" id="bn-install">تثبيت</button>
-  <button class="banner__x" id="bn-close">✕</button>
+  <button class="banner__x" id="bn-close"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg></button>
 </div>
 <div id="notif-banner" class="banner hidden">
   <div class="banner__body">
@@ -170,7 +171,7 @@
     <div class="banner__sub" id="nb-sub">عشان ميجيلكش فوات لأي رسالة.</div>
   </div>
   <button class="btn btn--brand btn--sm" id="nb-on">تشغيل</button>
-  <button class="banner__x" id="nb-close">✕</button>
+  <button class="banner__x" id="nb-close"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg></button>
 </div>
 <div id="rec-bar" class="recbar hidden"><span class="rec-dot"></span><span id="rec-time">0:00</span><button id="rec-stop" class="btn btn--brand btn--sm">إرسال</button><button id="rec-cancel" class="btn btn--ghost btn--sm">إلغاء</button></div>
 
