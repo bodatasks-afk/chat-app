@@ -129,8 +129,9 @@ class SettingsScreen extends StatelessWidget {
                     ),
                   ],
                 ),
-              ],
-            );
+              ),
+            ],
+          );
     if (embedded) return content;
     return Scaffold(body: AuroraBackground(child: SafeArea(child: content)));
   }
