@@ -276,6 +276,12 @@ function migrate() {
   add("CREATE INDEX IF NOT EXISTS idx_uploads_owner ON uploads(owner_id)");
   add("CREATE INDEX IF NOT EXISTS idx_notifications_user ON notifications(user_id)");
   add("CREATE INDEX IF NOT EXISTS idx_reports_status ON reports(status)");
+  /* ---- cloudinary (additive only: nullable columns, no backfill, no rewrite) ---- */
+  add("ALTER TABLE messages ADD COLUMN file_public_id TEXT");
+  add("ALTER TABLE messages ADD COLUMN file_secure_url TEXT");
+  add("CREATE INDEX IF NOT EXISTS idx_messages_file ON messages(chat_id) WHERE file_url IS NOT NULL");
+  add("CREATE INDEX IF NOT EXISTS idx_games_chat ON games(chat_id, updated_at)");
+  add("CREATE INDEX IF NOT EXISTS idx_games_updated ON games(updated_at)");
 }
 
 function initSettings() {
@@ -1003,6 +1009,12 @@ function pushTo(userId, payload) {
 }
 
 /* ---------------- admin ---------------- */
+/* schema check (admin only): confirms the additive columns/indexes are present on the live db */
+app.get('/api/admin/schema', requireAuth, requireAdmin, (req, res) => {
+  const cols = (t) => { try { return db.prepare('PRAGMA table_info(' + t + ')').all().map((c) => c.name); } catch (e) { return []; } };
+  const idx = (t) => { try { return db.prepare('PRAGMA index_list(' + t + ')').all().map((c) => c.name); } catch (e) { return []; } };
+  res.json({ messages: cols('messages'), games: cols('games'), messagesIdx: idx('messages'), gamesIdx: idx('games') });
+});
 app.get('/api/admin/stats', requireAuth, requireAdmin, (req, res) => {
   const day = 24 * 60 * 60 * 1000;
   const t = nowMs();
