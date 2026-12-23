@@ -493,35 +493,34 @@ class _ChatScreenState extends State<ChatScreen> {
     final picks = await showModalBottomSheet<List<int>>(
       context: context,
       backgroundColor: pal.light ? Colors.white : const Color(0xFF151A34),
-      builder: (ctx) => SafeArea(
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSt) => SafeArea(
         child: ListView(
           shrinkWrap: true,
-          children: app.chats
-              .map((c) => CheckboxListTile(
+          children: <Widget>[
+            ...app.chats.map((c) => CheckboxListTile(
                     value: _forwardSel.contains(c.id),
-                    onChanged: (v) {
+                    onChanged: (v) => setSt(() {
                       if (v == true) {
                         _forwardSel.add(c.id);
                       } else {
                         _forwardSel.remove(c.id);
                       }
-                      (ctx as Element).markNeedsBuild();
-                    },
+                    }),
                     title: Text(c.title, style: TextStyle(color: kInk)),
                     secondary: GradientAvatar(label: c.title, size: 34, seed: c.id),
                     controlAffinity: ListTileControlAffinity.trailing,
-                  ))
-              .toList()
-            ..add(
-              Padding(
-                padding: const EdgeInsets.all(12),
-                child: FilledButton(
-                  onPressed: () => Navigator.pop(ctx, _forwardSel.toList()),
-                  child: const Text('تحويل'),
-                ),
+                  )),
+            Padding(
+              padding: const EdgeInsets.all(12),
+              child: FilledButton(
+                onPressed: () => Navigator.pop(ctx, _forwardSel.toList()),
+                child: const Text('تحويل'),
               ),
             ),
+          ],
         ),
+      ),
       ),
     );
     if (picks != null && picks.isNotEmpty) {

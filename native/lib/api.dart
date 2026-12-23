@@ -56,7 +56,7 @@ class Api {
     return _decode(r);
   }
 
-  Future<Message> _msgFrom(Map<String, dynamic> d) =>
+  Message _msgFrom(Map<String, dynamic> d) =>
       Message.fromJson(Map<String, dynamic>.from(d['message'] as Map));
 
   Future<Message> reactMessage(int id, String emoji) async =>
