@@ -60,6 +60,21 @@ def patch_gradle():
     print('patched ' + os.path.basename(path))
 
 
+def patch_lint():
+    """Lint's vital-release analysis crashes on some plugin sources; skip it for release builds."""
+    kts = os.path.join(ANDROID, 'build.gradle.kts')
+    groovy = os.path.join(ANDROID, 'build.gradle')
+    block = '\nsubprojects {\n    tasks.matching { it.name.startsWith("lintVital") }.configureEach { enabled = false }\n}\n'
+    target = kts if os.path.exists(kts) else (groovy if os.path.exists(groovy) else None)
+    if target is None:
+        print('no root build file, skipping lint patch')
+        return
+    src = open(target, encoding='utf-8').read()
+    if 'lintVital' not in src:
+        open(target, 'a', encoding='utf-8').write(block)
+    print('lint patch applied')
+
+
 def patch_manifest():
     path = os.path.join(APP, 'src', 'main', 'AndroidManifest.xml')
     src = open(path, encoding='utf-8').read()
@@ -128,6 +143,7 @@ def patch_firebase():
 
 
 patch_gradle()
+patch_lint()
 patch_manifest()
 patch_icons()
 patch_firebase()
