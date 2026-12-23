@@ -1224,3 +1224,27 @@ html[data-skin="d"][data-theme="light"] .sheet .row svg{color:#6D28D9}
 .gv__panel .gvf input::placeholder{color:var(--gmut) !important;opacity:.85}
 .celcard{padding:11px 12px}
 .celcard__acts .btn{padding:8px 12px;font-size:13px;border-radius:12px}
+
+/* ---- مراجعة الإجابات ---- */
+.gv__revhead{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:2px 0 10px}
+.gv__revhead b{font-size:13.5px}
+.gv__revhead small{font-size:11.5px;color:var(--gmut);flex:1}
+.gv__revtime{flex:none;min-width:30px;text-align:center;font-size:12px;font-weight:800;padding:4px 9px;border-radius:999px;
+  background:rgba(139,92,246,.18);border:1px solid rgba(139,92,246,.35);color:var(--gink)}
+.gv__rev{display:flex;flex-direction:column;gap:8px}
+.rvrow{display:flex;align-items:center;gap:8px;padding:8px 10px;border-radius:15px;border:1px solid var(--gline);
+  background:linear-gradient(150deg,var(--gsoft),transparent)}
+.rvrow__n{flex:none;width:19px;height:19px;border-radius:50%;display:grid;place-items:center;font-size:10px;font-weight:800;color:#fff;
+  background:linear-gradient(140deg,#8B5CF6,#22D3EE)}
+.rvrow__cat{flex:none;width:52px;font-size:11.5px;color:var(--gmut);font-weight:700}
+.rvrow__ans{flex:1;min-width:0;font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rvrow__btns{flex:none;display:flex;gap:5px}
+.rvbtn{font-size:11px;font-weight:800;padding:5px 9px;border-radius:9px;border:1px solid var(--gline);background:transparent;color:var(--gmut);transition:transform .12s,background .16s,color .16s}
+.rvbtn:active{transform:scale(.94)}
+.rvbtn.is-on{background:linear-gradient(120deg,#34D399,#22D3EE);border-color:transparent;color:#04231A;box-shadow:0 4px 12px rgba(52,211,153,.35)}
+.rvbtn[data-mark="0"].is-on{background:linear-gradient(120deg,#FB7185,#F472B6);color:#2B0710;box-shadow:0 4px 12px rgba(251,113,133,.35)}
+.gv__acts{display:flex;gap:9px;margin-top:14px}
+.gv__acts .btn{flex:1}
+.gv__stop{background:linear-gradient(120deg,#FB7185,#F59E0B) !important;box-shadow:0 10px 24px rgba(251,113,133,.35) !important;letter-spacing:.3px}
+.gv__panel .gvf input,.gv__panel .gvf input[type="text"]{background:var(--gsoft) !important;border:1px solid var(--gline) !important;border-radius:11px !important;padding:8px 10px !important}
+.gvf{padding:8px 9px}

@@ -1304,7 +1304,7 @@ function newGameState(kind, userId, name) {
   }
   return {
     letter: GAME_LETTERS[Math.floor(Math.random() * GAME_LETTERS.length)],
-    categories: GAME_CATS.slice(), round: 1, maxRounds: 3, endsAt: 0,
+    categories: GAME_CATS.slice(), round: 1, maxRounds: 3, endsAt: 0, reviewEndsAt: 0, reviews: {},
     answers: {}, scores: { [userId]: 0 }, players: [{ id: userId, name }],
     status: 'waiting', lastRound: null
   };
@@ -1316,23 +1316,30 @@ function scoreRound(state) {
     norm[p.id] = {};
     for (const c of state.categories) norm[p.id][c] = normAr(a[c]);
   }
+  const otherOf = (id) => state.players.find((p) => p.id !== id);
+  const marked = (ownerId, cat) => {
+    const other = otherOf(ownerId);
+    const rev = other && state.reviews ? state.reviews[other.id] : null;
+    return !!(rev && rev.marks && rev.marks[cat] === true);
+  };
   const detail = {};
   for (const c of state.categories) {
     const [p1, p2] = state.players.map((p) => p.id);
     const a1 = norm[p1] ? norm[p1][c] : '';
     const a2 = p2 && norm[p2] ? norm[p2][c] : '';
-    const valid1 = a1 && a1.startsWith(normAr(state.letter));
-    const valid2 = a2 && a2.startsWith(normAr(state.letter));
+    const valid1 = a1 && a1.startsWith(normAr(state.letter)) && marked(p1, c);
+    const valid2 = a2 && a2.startsWith(normAr(state.letter)) && marked(p2, c);
     let s1 = 0, s2 = 0;
-    if (valid1 && valid2 && a1 === a2) { s1 = 5; s2 = 5; }
+    if (valid1 && valid2 && a1 === a2) { s1 = 0; s2 = 0; }
     else { if (valid1) s1 = 10; if (valid2) s2 = 10; }
     state.scores[p1] = (state.scores[p1] || 0) + s1;
     if (p2) state.scores[p2] = (state.scores[p2] || 0) + s2;
-    detail[c] = { [p1]: { answer: (state.answers[p1] || {})[c] || '', score: s1 }, [p2]: { answer: (state.answers[p2] || {})[c] || '', score: s2 } };
+    detail[c] = { [p1]: { answer: (state.answers[p1] || {})[c] || '', score: s1, ok: !!valid1 }, [p2]: { answer: (state.answers[p2] || {})[c] || '', score: s2, ok: !!valid2 } };
   }
   state.lastRound = { letter: state.letter, detail };
   state.status = 'scoring';
   state.endsAt = 0;
+  state.reviewEndsAt = 0;
   return state;
 }
 
@@ -1364,8 +1371,15 @@ app.get('/api/games/:id', requireAuth, (req, res) => {
   let g = gameOut(row);
   const st = g.state;
   if (g.kind === 'categories' && st.status === 'answering' && st.endsAt && nowMs() > st.endsAt) {
-    const scored = scoreRound(st);
-    g = saveGame(g.id, scored);
+    st.status = 'review';
+    st.reviews = {};
+    st.reviewEndsAt = nowMs() + 45000;
+    st.endsAt = 0;
+    st.stoppedBy = null;
+    g = saveGame(g.id, st);
+  }
+  if (g.kind === 'categories' && st.status === 'review' && st.reviewEndsAt && nowMs() > st.reviewEndsAt) {
+    g = saveGame(g.id, scoreRound(st));
   }
   res.json({ game: g });
 });
@@ -1427,8 +1441,28 @@ app.post('/api/games/:id/move', requireAuth, (req, res) => {
     const mine = {};
     for (const c of st.categories) mine[c] = clampStr(answers[c], 40);
     st.answers[req.user.id] = mine;
+    const stopped = req.body.stop === true;
     const everyone = st.players.every((p) => st.answers[p.id]);
-    if (everyone) st = scoreRound(st);
+    if (stopped || everyone) {
+      st.status = 'review';
+      st.reviews = {};
+      st.reviewEndsAt = nowMs() + 45000;
+      st.endsAt = 0;
+      st.stoppedBy = stopped ? req.user.id : null;
+    }
+    return res.json({ game: saveGame(g.id, st) });
+  }
+  if (action === 'review') {
+    if (st.status !== 'review') return res.status(400).json({ error: 'المراجعة مش مفتوحة' });
+    const other = st.players.find((p) => p.id !== req.user.id);
+    if (!other) return res.status(400).json({ error: 'مفيش لاعب تاني' });
+    const marks = req.body.marks || {};
+    const clean = {};
+    for (const c of st.categories) clean[c] = marks[c] === true;
+    st.reviews = st.reviews || {};
+    st.reviews[req.user.id] = { target: other.id, marks: clean };
+    const all = st.players.every((p) => st.reviews[p.id]);
+    if (all) st = scoreRound(st);
     return res.json({ game: saveGame(g.id, st) });
   }
   if (action === 'next') {

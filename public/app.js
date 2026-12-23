@@ -755,7 +755,31 @@
           return '<label class="gvf"><span class="gvf__n">' + (i + 1) + '</span><span class="gvf__lab">' + esc(c) + '</span>' +
             '<input id="gm-' + esc(c) + '" type="text" autocomplete="off" placeholder="' + esc(T('بحرف ', 'starts with ') + st.letter) + '"></label>';
         }).join('') + '</div>' +
-          '<button class="btn btn--brand btn--block gv__submit" id="gm-submit">' + GI.check + ' ' + esc(T('تسليم الإجابات', 'Submit answers')) + '</button>';
+          '<div class="gv__acts">' +
+          '<button class="btn btn--brand gv__stop" id="gm-stop">' + esc(T('ستوب', 'Stop')) + '</button>' +
+          '<button class="btn btn--ghost gv__submit2" id="gm-submit">' + esc(T('تسليم', 'Submit')) + '</button>' +
+          '</div>';
+      }
+    } else if (st.status === 'review') {
+      var other = ps.find(function (p) { return p.id !== S.me.id; });
+      var mineRev = (st.reviews || {})[S.me.id];
+      if (mineRev || !other) {
+        body = '<div class="gv__waitcard"><span class="gv__spinner"></span><b>' + esc(T('تمت المراجعة', 'Review sent')) + '</b>' +
+          '<small>' + esc(T('مستنيين اللاعب التاني يراجع إجاباتك…', 'Waiting for the other player to review your answers…')) + '</small></div>';
+      } else {
+        var otherAns = (st.answers || {})[other.id] || {};
+        body = '<div class="gv__revhead"><b>' + esc(T('راجع إجابات ', 'Review ')) + esc(other.name) + '</b>' +
+          '<small>' + esc(T('اضغط صح أو غلط لكل إجابة', 'Tap correct or wrong for each answer')) + '</small>' +
+          '<span class="gv__revtime" id="gm-revtimer">45</span></div>' +
+          '<div class="gv__rev">' + (st.categories || []).map(function (c, i) {
+            return '<div class="rvrow" data-cat="' + esc(c) + '">' +
+              '<span class="rvrow__n">' + (i + 1) + '</span>' +
+              '<span class="rvrow__cat">' + esc(c) + '</span>' +
+              '<span class="rvrow__ans">' + esc(otherAns[c] || '—') + '</span>' +
+              '<span class="rvrow__btns"><button class="rvbtn" data-mark="1">' + esc(T('صح', 'OK')) + '</button>' +
+              '<button class="rvbtn" data-mark="0">' + esc(T('غلط', 'No')) + '</button></span></div>';
+          }).join('') + '</div>' +
+          '<button class="btn btn--brand btn--block gv__submit" id="gm-review">' + GI.check + ' ' + esc(T('خلاص', 'Done')) + '</button>';
       }
     } else if (st.status === 'scoring') {
       body = catsTableHTML(st) +
@@ -788,6 +812,25 @@
       body + '</div>' + cel;
     wireGame(g);
     tickRing(g);
+    tickReview(g);
+  }
+  function tickReview(g) {
+    clearInterval(window.__gmRevTimer);
+    var st = g.state || {};
+    if (st.status !== 'review' || !st.reviewEndsAt) return;
+    window.__gmRevTimer = setInterval(function () {
+      var el = $('#gm-revtimer');
+      if (!el) { clearInterval(window.__gmRevTimer); return; }
+      var left = Math.max(0, Math.round((st.reviewEndsAt - Date.now()) / 1000));
+      el.textContent = left;
+      if (!left) {
+        clearInterval(window.__gmRevTimer);
+        api('/api/games/' + g.id).then(function (r) {
+          S.games[r.game.id] = r.game;
+          if (S.gvGame === r.game.id) openGame(r.game.id);
+        }).catch(function () {});
+      }
+    }, 500);
   }
   function tickRing(g) {
     clearInterval(window.__gmTimer);
@@ -843,11 +886,34 @@
       api('/api/games/' + g.id + '/join', { body: {} }).then(function (r) { afterGameUpdate(g, r.game); })
         .catch(function (e) { toast(e.message); });
     };
-    if ($('#gm-submit')) $('#gm-submit').onclick = function () {
+    var sendAnswers = function (stop) {
       var answers = {};
       ((g.state || {}).categories || []).forEach(function (c) { var el = $('#gm-' + c); answers[c] = el ? el.value : ''; });
-      buzz(14);
-      api('/api/games/' + g.id + '/move', { body: { action: 'submit', answers: answers } })
+      buzz(stop ? [16, 40, 16] : 14);
+      api('/api/games/' + g.id + '/move', { body: { action: 'submit', answers: answers, stop: !!stop } })
+        .then(function (r) { afterGameUpdate(g, r.game); })
+        .catch(function (e) { toast(e.message); });
+    };
+    if ($('#gm-submit')) $('#gm-submit').onclick = function () { sendAnswers(false); };
+    if ($('#gm-stop')) $('#gm-stop').onclick = function () { sendAnswers(true); };
+    $$('#gv .rvrow').forEach(function (row) {
+      var btns = row.querySelectorAll('.rvbtn');
+      Array.prototype.forEach.call(btns, function (b) {
+        b.onclick = function () {
+          Array.prototype.forEach.call(btns, function (x) { x.classList.remove('is-on'); });
+          b.classList.add('is-on');
+          buzz(8);
+        };
+      });
+    });
+    if ($('#gm-review')) $('#gm-review').onclick = function () {
+      var marks = {};
+      $$('#gv .rvrow').forEach(function (row) {
+        var on = row.querySelector('.rvbtn.is-on');
+        marks[row.getAttribute('data-cat')] = !!(on && on.getAttribute('data-mark') === '1');
+      });
+      buzz(12);
+      api('/api/games/' + g.id + '/move', { body: { action: 'review', marks: marks } })
         .then(function (r) { afterGameUpdate(g, r.game); })
         .catch(function (e) { toast(e.message); });
     };
