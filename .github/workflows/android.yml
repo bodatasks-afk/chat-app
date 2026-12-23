@@ -76,6 +76,18 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
+      - name: Publish APK to release (public download link)
+        if: success()
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: android-latest
+          name: Android debug APK (latest)
+          body: |
+            Debug APK built from commit ${{ github.sha }} by GitHub Actions.
+            Package: com.chataa.app
+          files: android/app/build/outputs/apk/debug/app-debug.apk
+          make_latest: true
+
   release-apk:
     # يشتغل بس لما يكون فيه متغير ريبو RELEASE_BUILD = true
     if: ${{ vars.RELEASE_BUILD == 'true' }}
