@@ -1,5 +1,7 @@
 name: Flutter screenshots
 on:
+  push:
+    branches: [shots]
   workflow_dispatch:
 
 permissions:
