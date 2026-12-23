@@ -419,6 +419,11 @@ class AppState extends ChangeNotifier {
     await loadChats();
   }
 
+  Future<void> muteChat(int chatId, bool muted) async {
+    await api.post('/api/chats/$chatId/notify', {'level': muted ? 'none' : 'all'});
+    await loadChats();
+  }
+
   Future<void> favoriteChat(int chatId, bool fav) async {
     await api.favoriteChat(chatId, fav);
     await loadChats();
@@ -448,6 +453,8 @@ class AppState extends ChangeNotifier {
       unread: 0,
       updatedAt: msg.createdAt,
       muted: c.muted,
+      favorite: c.favorite,
+      archived: c.archived,
       lastMessage: msg,
       other: c.other,
       members: c.members,
@@ -468,6 +475,8 @@ class AppState extends ChangeNotifier {
       unread: value,
       updatedAt: c.updatedAt,
       muted: c.muted,
+      favorite: c.favorite,
+      archived: c.archived,
       lastMessage: c.lastMessage,
       other: c.other,
       members: c.members,
@@ -569,6 +578,8 @@ class AppState extends ChangeNotifier {
           unread: c.unread + 1,
           updatedAt: msg.createdAt,
           muted: c.muted,
+      favorite: c.favorite,
+      archived: c.archived,
           lastMessage: msg,
           other: c.other,
           members: c.members,

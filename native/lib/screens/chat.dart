@@ -12,6 +12,7 @@ import '../media.dart';
 import '../models.dart';
 import '../store.dart';
 import '../theme.dart';
+import 'search.dart';
 import 'profile.dart';
 
 class ChatScreen extends StatefulWidget {
@@ -239,6 +240,14 @@ class _ChatScreenState extends State<ChatScreen> {
                           ),
                         ),
                         Spacer(),
+                        IconButton(
+                          icon: Icon(Icons.search_rounded, color: kInk),
+                          onPressed: () => Navigator.of(context).push(
+                            MaterialPageRoute(
+                              builder: (_) => SearchScreen(chatId: chat.id, chatTitle: chat.title),
+                            ),
+                          ),
+                        ),
                         PopupMenuButton<String>(
                           icon: Icon(Icons.sports_esports_outlined, color: kInk),
                           color: pal.light ? Colors.white : const Color(0xFF141833),

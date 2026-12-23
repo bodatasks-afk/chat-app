@@ -7,6 +7,7 @@ import '../models.dart';
 import '../store.dart';
 import '../theme.dart';
 import 'chat.dart';
+import 'search.dart';
 import 'settings.dart';
 import 'profile.dart';
 
@@ -21,6 +22,7 @@ class ChatsScreen extends StatefulWidget {
 
 class _ChatsScreenState extends State<ChatsScreen> {
   String _q = '';
+  bool _showArchived = false;
   StreamSubscription<Message>? _sub;
 
   @override
@@ -71,7 +73,13 @@ class _ChatsScreenState extends State<ChatsScreen> {
   @override
   Widget build(BuildContext context) {
     final app = context.watch<AppState>();
-    var base = widget.onlyGroups ? app.chats.where((c) => c.isGroup).toList() : app.chats;
+    final groups = widget.onlyGroups ? app.chats.where((c) => c.isGroup).toList() : app.chats;
+    final hasArchived = groups.any((c) => c.archived);
+    var base = groups.where((c) => _showArchived || !c.archived).toList();
+    base.sort((a, b) {
+      if (a.favorite != b.favorite) return a.favorite ? -1 : 1;
+      return b.updatedAt.compareTo(a.updatedAt);
+    });
     final chats = _q.trim().isEmpty
         ? base
         : base.where((c) => c.title.toLowerCase().contains(_q.trim().toLowerCase())).toList();
@@ -137,10 +145,39 @@ class _ChatsScreenState extends State<ChatsScreen> {
                   onChanged: (v) => setState(() => _q = v),
                   decoration: glassInput(
                     hint: 'ابحث في المحادثات',
-                    suffix: Icon(Icons.search, size: 20, color: Color(0xFF9A93C4)),
+                    suffix: GestureDetector(
+                      onTap: () => Navigator.of(context).push(
+                        MaterialPageRoute(builder: (_) => const SearchScreen()),
+                      ),
+                      child: Icon(Icons.search, size: 20, color: Color(0xFF9A93C4)),
+                    ),
                   ),
                 ),
               ),
+              if (hasArchived)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+                  child: Row(
+                    children: [
+                      ActionChip(
+                        avatar: Icon(
+                          _showArchived ? Icons.unarchive_outlined : Icons.archive_outlined,
+                          size: 16,
+                          color: kInk,
+                        ),
+                        label: Text(
+                          _showArchived ? 'إخفاء الأرشيف' : 'الأرشيف',
+                          style: TextStyle(fontSize: 12, color: kInk),
+                        ),
+                        onPressed: () => setState(() => _showArchived = !_showArchived),
+                        backgroundColor: pal.light
+                            ? Colors.black.withValues(alpha: 0.05)
+                            : Colors.white.withValues(alpha: 0.08),
+                        side: BorderSide(color: pal.glassBorder),
+                      ),
+                    ],
+                  ),
+                ),
               Expanded(
                 child: RefreshIndicator(
                   onRefresh: app.loadChats,
@@ -160,7 +197,10 @@ class _ChatsScreenState extends State<ChatsScreen> {
                           padding: EdgeInsets.fromLTRB(12, 0, 12, 20),
                           itemCount: chats.length,
                           separatorBuilder: (_, __) => SizedBox(height: 10),
-                          itemBuilder: (context, i) => _row(context, app, chats[i], i),
+                          itemBuilder: (context, i) => GestureDetector(
+                            onLongPress: () => _chatActions(context, app, chats[i]),
+                            child: _row(context, app, chats[i], i),
+                          ),
                         ),
                 ),
               ),
@@ -169,6 +209,59 @@ class _ChatsScreenState extends State<ChatsScreen> {
 
     if (widget.embedded) return content;
     return Scaffold(body: AuroraBackground(child: SafeArea(bottom: false, child: content)));
+  }
+
+  Future<void> _chatActions(BuildContext context, AppState app, Chat c) async {
+    final action = await showModalBottomSheet<String>(
+      context: context,
+      backgroundColor: pal.light ? Colors.white : const Color(0xFF151A34),
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
+      ),
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              dense: true,
+              leading: Icon(c.favorite ? Icons.star_rounded : Icons.star_outline_rounded, size: 20, color: kInk),
+              title: Text(c.favorite ? 'شيل من المفضلة' : 'ضيف للمفضلة',
+                  style: TextStyle(color: kInk, fontSize: 14)),
+              onTap: () => Navigator.pop(ctx, 'fav'),
+            ),
+            ListTile(
+              dense: true,
+              leading: Icon(c.archived ? Icons.unarchive_outlined : Icons.archive_outlined, size: 20, color: kInk),
+              title: Text(c.archived ? 'رجّع من الأرشيف' : 'أرشف المحادثة',
+                  style: TextStyle(color: kInk, fontSize: 14)),
+              onTap: () => Navigator.pop(ctx, 'archive'),
+            ),
+            ListTile(
+              dense: true,
+              leading: Icon(c.muted ? Icons.notifications_active_outlined : Icons.notifications_off_outlined,
+                  size: 20, color: kInk),
+              title: Text(c.muted ? 'شغّل الإشعارات' : 'اكتم الإشعارات',
+                  style: TextStyle(color: kInk, fontSize: 14)),
+              onTap: () => Navigator.pop(ctx, 'mute'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (action == null) return;
+    try {
+      if (action == 'fav') {
+        await app.favoriteChat(c.id, !c.favorite);
+      } else if (action == 'archive') {
+        await app.archiveChat(c.id, !c.archived);
+      } else if (action == 'mute') {
+        await app.muteChat(c.id, !c.muted);
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
+      }
+    }
   }
 
   Widget _row(BuildContext context, AppState app, Chat c, int index) {

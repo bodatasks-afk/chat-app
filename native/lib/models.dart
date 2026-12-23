@@ -139,6 +139,8 @@ class Chat {
   final int unread;
   final int updatedAt;
   final bool muted;
+  final bool favorite;
+  final bool archived;
   final Message? lastMessage;
   final AppUser? other;
   final List<AppUser> members;
@@ -151,6 +153,8 @@ class Chat {
     this.unread = 0,
     this.updatedAt = 0,
     this.muted = false,
+    this.favorite = false,
+    this.archived = false,
     this.lastMessage,
     this.other,
     this.members = const [],
@@ -167,6 +171,8 @@ class Chat {
       unread: (j['unread'] as num?)?.toInt() ?? 0,
       updatedAt: (j['updatedAt'] as num?)?.toInt() ?? 0,
       muted: j['muted'] == true,
+      favorite: j['favorite'] == true,
+      archived: j['archived'] == true,
       lastMessage: j['lastMessage'] is Map ? Message.fromJson(Map<String, dynamic>.from(j['lastMessage'] as Map)) : null,
       other: j['other'] is Map ? AppUser.fromJson(Map<String, dynamic>.from(j['other'] as Map)) : null,
       members: (j['members'] as List? ?? [])
