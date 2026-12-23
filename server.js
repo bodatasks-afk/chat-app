@@ -1068,6 +1068,15 @@ app.post('/api/admin/users/:id/delete', requireAuth, requireAdmin, (req, res) =>
     try { fs.unlinkSync(path.join(UPLOAD_DIR, n)); } catch (e) {}
     blobDel('media/' + n).catch(function () {});
   }
+  try {
+    const orphans = db.prepare("SELECT c.id FROM chats c WHERE c.type = 'direct' AND (SELECT COUNT(*) FROM chat_members m WHERE m.chat_id = c.id) < 2").all();
+    for (const c of orphans) {
+      for (const q of ['DELETE FROM messages WHERE chat_id = ?', 'DELETE FROM chat_members WHERE chat_id = ?']) {
+        try { db.prepare(q).run(c.id); } catch (e) {}
+      }
+      try { db.prepare('DELETE FROM chats WHERE id = ?').run(c.id); } catch (e) {}
+    }
+  } catch (e) { console.error('[purge-chats]', e.message); }
   logAdmin(req.user.id, 'delete-user', id, u.username);
   res.json({ ok: true, media: media.length });
 });
@@ -1822,6 +1831,17 @@ if (!db.prepare("SELECT 1 FROM users WHERE role = 'admin'").get()) {
       }
     }
   } catch (e) { console.error('[purge]', e.message); }
+  // purge direct chats that lost a member (e.g. after an account delete)
+  try {
+    const orphans = db.prepare("SELECT c.id FROM chats c WHERE c.type = 'direct' AND (SELECT COUNT(*) FROM chat_members m WHERE m.chat_id = c.id) < 2").all();
+    for (const c of orphans) {
+      for (const q of ['DELETE FROM messages WHERE chat_id = ?', 'DELETE FROM chat_members WHERE chat_id = ?', 'DELETE FROM scheduled WHERE chat_id = ?']) {
+        try { db.prepare(q).run(c.id); } catch (e) {}
+      }
+      try { db.prepare('DELETE FROM chats WHERE id = ?').run(c.id); } catch (e) {}
+    }
+    if (orphans.length) console.log('[purge] removed ' + orphans.length + ' orphan chats');
+  } catch (e) { console.error('[purge-chats]', e.message); }
   const PORT = process.env.PORT || 3000;
   server.listen(PORT, '0.0.0.0', () => console.log('listening on ' + PORT + (pool ? ' [persist: on]' : ' [persist: off]')));
 })();
