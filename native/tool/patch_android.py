@@ -31,6 +31,7 @@ def patch_gradle():
             '        }'
         )
         src = src.replace('minSdk = flutter.minSdkVersion', 'minSdk = 23')
+        src = src.replace('compileSdk = flutter.compileSdkVersion', 'compileSdk = 36')
         if 'signingConfig = signingConfigs.getByName("debug")' in src:
             src = src.replace('signingConfig = signingConfigs.getByName("debug")', block)
         elif 'signingConfigs.create("release")' not in src:
@@ -48,6 +49,7 @@ def patch_gradle():
             '        }'
         )
         src = src.replace('minSdkVersion flutter.minSdkVersion', 'minSdkVersion 23')
+        src = src.replace('compileSdkVersion flutter.compileSdkVersion', 'compileSdkVersion 36')
         if 'signingConfig signingConfigs.debug' in src:
             src = src.replace('signingConfig signingConfigs.debug', block)
         elif 'signingConfigs.create("release")' not in src:
