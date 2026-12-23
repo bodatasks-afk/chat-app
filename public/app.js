@@ -43,7 +43,7 @@
   }
   function avatarHTML(u, cls) {
     var size = cls || 'avatar';
-    if (u && u.avatar) return '<div class="' + size + '" style="background-image:url(' + esc(u.avatar) + ')"></div>';
+    if (u && u.avatar) return '<div class="' + size + '" style="background-image:url(' + esc(mediaUrl(u.avatar)) + ')"></div>';
     return '<div class="' + size + '">' + esc(initials(u && u.name)) + '</div>';
   }
   function timeStr(ts) {
@@ -174,6 +174,14 @@
       });
   }
 
+  /* الملفات بتتطلب من <img>/background-image من غير هيدر، فبنسوق التوكن في الرابط */
+  function mediaUrl(u) {
+    if (!u) return '';
+    var s = String(u);
+    if (s.indexOf('/uploads/') !== 0 || !S.token) return s;
+    return s + (s.indexOf('?') >= 0 ? '&' : '?') + 't=' + encodeURIComponent(S.token);
+  }
+
   /* إعادة المحاولة لو الشبكة قطعت (مش بنسجل خروج بسبب النت) */
   function apiRetry(path, tries) {
     tries = tries || 1;
@@ -245,7 +253,7 @@
     $('#auth-name').textContent = S.config.appName;
     $('#auth-tag').textContent = S.config.tagline || '';
     var logoHTML = S.config.icon
-      ? '<img src="' + esc(S.config.icon) + '" alt="">'
+      ? '<img src="' + esc(mediaUrl(S.config.icon)) + '" alt="">'
       : esc(initials(S.config.appName));
     ['#app-logo', '#auth-logo'].forEach(function (s) { var e = $(s); if (e) e.innerHTML = logoHTML; });
     var splash = $('#app-splash');
@@ -953,11 +961,11 @@
     }
 
     var media = '';
-    if (m.type === 'image' && m.file) media = '<img class="media" src="' + esc(m.file.url) + '" alt="" loading="lazy" data-full="' + esc(m.file.url) + '">';
-    else if (m.type === 'video' && m.file) media = '<video src="' + esc(m.file.url) + '" controls preload="metadata" playsinline></video>';
-    else if (m.type === 'audio' && m.file) media = '<audio src="' + esc(m.file.url) + '" controls preload="metadata"></audio>';
+    if (m.type === 'image' && m.file) media = '<img class="media" src="' + esc(mediaUrl(m.file.url)) + '" alt="" loading="lazy" data-full="' + esc(mediaUrl(m.file.url)) + '">';
+    else if (m.type === 'video' && m.file) media = '<video src="' + esc(mediaUrl(m.file.url)) + '" controls preload="metadata" playsinline></video>';
+    else if (m.type === 'audio' && m.file) media = '<audio src="' + esc(mediaUrl(m.file.url)) + '" controls preload="metadata"></audio>';
     else if (m.type === 'file' && m.file) {
-      media = '<a class="filecard" href="' + esc(m.file.url) + '" target="_blank" rel="noopener" download>' +
+      media = '<a class="filecard" href="' + esc(mediaUrl(m.file.url)) + '" target="_blank" rel="noopener" download>' +
         '<div class="filecard__ico"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M21 11.5l-8.5 8.5a5 5 0 0 1-7-7l8-8a3.4 3.4 0 0 1 4.8 4.8l-8 8a1.8 1.8 0 0 1-2.6-2.6l7.4-7.4"/></svg></div><div><div class="filecard__name">' + esc(m.file.name || 'ملف') + '</div>' +
         '<div class="filecard__size">' + sizeStr(m.file.size) + '</div></div></a>';
     }
@@ -1216,6 +1224,100 @@
     if (wasOpen && !fromPop) navCancel();
   }
 
+  /* قصّ الصورة في إطار مربع قبل الرفع: سحب + تكبير، والناتج مربع 512 بكسل */
+  function openCropper(file, onDone) {
+    var url = URL.createObjectURL(file);
+    var img = new Image();
+    img.onload = function () {
+      var SZ = Math.max(220, Math.min(window.innerWidth - 56, 330));
+      var dpr = Math.min(window.devicePixelRatio || 1, 2);
+      var cv = document.createElement('canvas');
+      cv.className = 'crop__cv';
+      cv.width = Math.round(SZ * dpr); cv.height = Math.round(SZ * dpr);
+      cv.style.width = SZ + 'px'; cv.style.height = SZ + 'px';
+      var ctx = cv.getContext('2d');
+      var base = Math.max(SZ / img.width, SZ / img.height);
+      var st = { zoom: 1, x: 0, y: 0 };
+
+      function dims() { return { w: img.width * base * st.zoom, h: img.height * base * st.zoom }; }
+      function clamp() {
+        var d = dims();
+        var mx = Math.max(0, (d.w - SZ) / 2), my = Math.max(0, (d.h - SZ) / 2);
+        st.x = Math.max(-mx, Math.min(mx, st.x));
+        st.y = Math.max(-my, Math.min(my, st.y));
+      }
+      function draw() {
+        clamp();
+        var d = dims();
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        ctx.clearRect(0, 0, SZ, SZ);
+        ctx.drawImage(img, (SZ - d.w) / 2 + st.x, (SZ - d.h) / 2 + st.y, d.w, d.h);
+      }
+
+      var el = document.createElement('div');
+      el.className = 'crop';
+      el.innerHTML =
+        '<div class="crop__title">' + esc(T('حرّك الصورة وكبّرها، وبعدين اضغط تم', 'Move and zoom the photo, then tap Done')) + '</div>' +
+        '<div class="crop__box"><div class="crop__frame"></div><div class="crop__grid"></div></div>' +
+        '<input class="crop__zoom" type="range" min="1" max="3" step="0.01" value="1" aria-label="zoom">' +
+        '<div class="crop__actions">' +
+          '<button class="btn btn--ghost" id="crop-cancel">' + esc(T('إلغاء', 'Cancel')) + '</button>' +
+          '<button class="btn btn--brand" id="crop-ok">' + esc(T('تم', 'Done')) + '</button>' +
+        '</div>';
+      document.body.appendChild(el);
+      el.querySelector('.crop__box').appendChild(cv);
+
+      var drag = null;
+      cv.addEventListener('pointerdown', function (e) {
+        drag = { x: e.clientX, y: e.clientY, ox: st.x, oy: st.y };
+        try { cv.setPointerCapture(e.pointerId); } catch (err) {}
+        cv.classList.add('is-drag');
+      });
+      cv.addEventListener('pointermove', function (e) {
+        if (!drag) return;
+        st.x = drag.ox + (e.clientX - drag.x);
+        st.y = drag.oy + (e.clientY - drag.y);
+        draw();
+      });
+      function endDrag() { drag = null; cv.classList.remove('is-drag'); }
+      cv.addEventListener('pointerup', endDrag);
+      cv.addEventListener('pointercancel', endDrag);
+      cv.addEventListener('wheel', function (e) {
+        e.preventDefault();
+        st.zoom = Math.max(1, Math.min(3, st.zoom - e.deltaY * 0.0016));
+        el.querySelector('.crop__zoom').value = st.zoom;
+        draw();
+      }, { passive: false });
+      el.querySelector('.crop__zoom').oninput = function () { st.zoom = Number(this.value); draw(); };
+
+      function close() {
+        URL.revokeObjectURL(url);
+        if (el.parentNode) el.parentNode.removeChild(el);
+      }
+      el.querySelector('#crop-cancel').onclick = close;
+      el.querySelector('#crop-ok').onclick = function () {
+        var OUT = 512;
+        var k = OUT / SZ;
+        var d = dims();
+        var out = document.createElement('canvas');
+        out.width = OUT; out.height = OUT;
+        var o = out.getContext('2d');
+        o.fillStyle = '#0B1220';
+        o.fillRect(0, 0, OUT, OUT);
+        o.drawImage(img, ((SZ - d.w) / 2 + st.x) * k, ((SZ - d.h) / 2 + st.y) * k, d.w * k, d.h * k);
+        out.toBlob(function (blob) {
+          close();
+          if (!blob) { toast(T('مش قادر أجهز الصورة', 'Could not prepare the photo')); return; }
+          var f = new File([blob], 'avatar.jpg', { type: 'image/jpeg' });
+          onDone(f);
+        }, 'image/jpeg', 0.86);
+      };
+      draw();
+    };
+    img.onerror = function () { toast(T('الصورة مش مقروءة', 'That photo cannot be read')); };
+    img.src = url;
+  }
+
   function profileSheet() {
     var u = S.me;
     openSheet(
@@ -1292,10 +1394,13 @@
     $('#pf-avatar-btn').onclick = function () { $('#pf-avatar').click(); };
     $('#pf-avatar').onchange = function () {
       var f = this.files[0]; if (!f) return;
-      var fd = new FormData(); fd.append('file', f);
-      api('/api/upload', { body: fd }).then(function (r) {
-        return api('/api/me', { body: { avatar: r.url } });
-      }).then(function (r) { S.me = Object.assign(S.me, r.user); toast('تم تغيير الصورة'); closeSheet(); }).catch(function (e) { toast(e.message); });
+      this.value = '';
+      openCropper(f, function (out) {
+        var fd = new FormData(); fd.append('file', out);
+        api('/api/upload', { body: fd }).then(function (r) {
+          return api('/api/me', { body: { avatar: r.url } });
+        }).then(function (r) { S.me = Object.assign(S.me, r.user); toast(T('تم تغيير الصورة', 'Photo updated')); closeSheet(); }).catch(function (e) { toast(e.message); });
+      });
     };
     cacheSize().then(function (n) { var el = $('#pf-cache-size'); if (el) el.textContent = humanSize(n); });
     $('#pf-clear-cache').onclick = function () {
@@ -1458,7 +1563,7 @@
     if ($('#mm-copy')) $('#mm-copy').onclick = function () {
       navigator.clipboard.writeText(m.body).then(function () { toast('اتنقلت'); closeSheet(); });
     };
-    if ($('#mm-open')) $('#mm-open').onclick = function () { window.open(m.file.url, '_blank'); closeSheet(); };
+    if ($('#mm-open')) $('#mm-open').onclick = function () { window.open(mediaUrl(m.file.url), '_blank'); closeSheet(); };
     if ($('#mm-fwd')) $('#mm-fwd').onclick = function () {
       var others = (S.chats || []).filter(function (c) { return c.id !== S.chat.id; });
       if (!others.length) { toast('مفيش محادثة تانية تحوّل لها'); return; }
@@ -1834,7 +1939,7 @@
             '<h5 class="uf-h">المرفقات</h5>' +
             (r.attachments.length ? r.attachments.map(function (f) {
               return '<div class="uf-msg"><div class="uf-msg__meta">' + esc(f.chat_title || '') + ' • ' + ufDate(f.created_at) + ' • ' + ufBytes(f.file_size) + '</div>' +
-                '<a href="' + esc(f.file_url) + '" target="_blank" rel="noopener" class="uf-link">' + esc(f.file_name || 'ملف') + '</a></div>';
+                '<a href="' + esc(mediaUrl(f.file_url)) + '" target="_blank" rel="noopener" class="uf-link">' + esc(f.file_name || 'ملف') + '</a></div>';
             }).join('') : '<div class="uf-empty">مفيش مرفقات</div>');
           $('#uf-body').innerHTML = html;
           $('#uf-body').style.color = '';
@@ -2510,8 +2615,12 @@
       $('#gi-avatar-btn').onclick = function () { $('#gi-avatar').click(); };
       $('#gi-avatar').onchange = function () {
         var f = this.files[0]; if (!f) return;
-        var fd = new FormData(); fd.append('file', f);
-        api('/api/upload', { body: fd }).then(function (r) { giAvatar = r.url; toast('الصورة اتحملت، اضغط حفظ'); });
+        this.value = '';
+        openCropper(f, function (out) {
+          var fd = new FormData(); fd.append('file', out);
+          api('/api/upload', { body: fd }).then(function (r) { giAvatar = r.url; toast(T('الصورة اتحملت، اضغط حفظ', 'Photo uploaded, tap Save')); })
+            .catch(function (e) { toast(e.message); });
+        });
       };
       $('#gi-save').onclick = function () {
         api('/api/chats/' + S.chat.id + '/info', { body: { title: $('#gi-title').value, about: $('#gi-about').value, avatar: giAvatar } })
@@ -2782,7 +2891,7 @@
     (S.stories || []).forEach(function (g, gi) {
       var seen = g.items.every(function (i) { return i.seen; });
       html += '<div class="story" data-story="' + gi + '"><div class="story__ring' + (seen ? ' is-seen' : '') + '">' +
-        '<div style="background-image:url(' + esc(g.user.avatar || g.items[0].url) + ')"></div></div>' +
+        '<div style="background-image:url(' + esc(mediaUrl(g.user.avatar || g.items[0].url)) + ')"></div></div>' +
         '<div class="story__name">' + esc(g.user.name) + '</div></div>';
     });
     el.innerHTML = html;
@@ -2819,8 +2928,8 @@
       el.innerHTML = '<div class="storyview__bar"><i></i></div>' +
         '<div class="storyview__head"><div style="font-weight:700">' + esc(g.user.name) + '</div><div style="margin-inline-start:auto;cursor:pointer" id="sv-close">' + UI.close + '</div></div>' +
         '<div class="storyview__body">' + (it.type === 'video'
-          ? '<video src="' + esc(it.url) + '" autoplay playsinline></video>'
-          : '<img src="' + esc(it.url) + '">') + '</div>' +
+          ? '<video src="' + esc(mediaUrl(it.url)) + '" autoplay playsinline></video>'
+          : '<img src="' + esc(mediaUrl(it.url)) + '">') + '</div>' +
         (it.caption ? '<div class="storyview__cap">' + esc(it.caption) + '</div>' : '');
       document.body.appendChild(el);
       $('#sv-close').onclick = function () { if (navStack.length) history.back(); else el.remove(); };

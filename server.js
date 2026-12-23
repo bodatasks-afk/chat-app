@@ -2140,7 +2140,11 @@ app.post('/api/channels/:id/join', requireAuth, (req, res) => {
 });
 
 /* ---------------- static ---------------- */
-app.get('/uploads/:name', requireAuth, async (req, res) => {
+app.get('/uploads/:name', (req, res, next) => {
+  /* الصور بتتطلب من <img> أو background-image من غير هيدر، فبنقبل التوكن في ?t= */
+  if (!req.headers.authorization && req.query && req.query.t) req.headers.authorization = 'Bearer ' + String(req.query.t);
+  return next();
+}, requireAuth, async (req, res) => {
   const name = String(req.params.name || '');
   if (!/^[a-z0-9._-]+$/i.test(name)) return res.status(400).end();
   const url = '/uploads/' + name;
