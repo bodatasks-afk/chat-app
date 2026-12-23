@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../demo.dart';
 import '../store.dart';
 import '../theme.dart';
 import 'chats.dart';
@@ -17,7 +18,7 @@ class HomeShell extends StatefulWidget {
 }
 
 class _HomeShellState extends State<HomeShell> {
-  int _index = 0;
+  int _index = kDemo ? demoInitialTab : 0;
 
   @override
   Widget build(BuildContext context) {

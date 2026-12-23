@@ -51,6 +51,9 @@ class AppState extends ChangeNotifier {
       final q = Uri.base.queryParameters;
       final screen = q['screen'] ?? '';
       if (q['theme'] == 'light') darkMode = false;
+      if (screen == 'create') demoInitialTab = 1;
+      if (screen == 'groups') demoInitialTab = 2;
+      if (screen == 'settings') demoInitialTab = 3;
       applyPalette(darkMode ? AppPalette.dark(brand) : AppPalette.light(brand));
       if (screen != 'login') {
         user = demoMe();

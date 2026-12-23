@@ -4,6 +4,8 @@ import 'models.dart';
 /// مش بتلمس السيرفر ومش بتستخدم أي حساب حقيقي.
 const bool kDemo = bool.fromEnvironment('DEMO');
 
+int demoInitialTab = 0;
+
 final int _now = DateTime.now().millisecondsSinceEpoch;
 
 AppUser demoMe() => AppUser(id: 1, username: 'boda', name: 'بودا');
