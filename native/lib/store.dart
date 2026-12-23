@@ -28,6 +28,8 @@ class AppState extends ChangeNotifier {
   bool loadingMessages = false;
   bool loadingOlder = false;
 
+  Message? replyTo;
+
   Set<int> online = <int>{};
   Map<int, String> typing = <int, String>{};
 
@@ -180,10 +182,16 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
+  void setReply(Message? m) {
+    replyTo = m;
+    notifyListeners();
+  }
+
   Future<void> sendText(String text) async {
     final chat = activeChat;
     final body = text.trim();
     if (chat == null || body.isEmpty) return;
+    final replyId = replyTo?.id;
     final tempId = -DateTime.now().millisecondsSinceEpoch;
     final me = user;
     final optimistic = Message(
@@ -198,7 +206,7 @@ class AppState extends ChangeNotifier {
     messages = [...messages, optimistic];
     notifyListeners();
     try {
-      final saved = await api.send(chat.id, body: body);
+      final saved = await api.send(chat.id, body: body, replyTo: replyId);
       final idx = messages.indexWhere((m) => m.id == tempId);
       if (idx >= 0) {
         messages = [...messages]..[idx] = saved;
@@ -206,6 +214,7 @@ class AppState extends ChangeNotifier {
         messages = [...messages, saved];
       }
       _touchChat(chat.id, saved);
+      replyTo = null;
     } catch (e) {
       messages = messages.where((m) => m.id != tempId).toList();
       error = e.toString();
@@ -232,6 +241,7 @@ class AppState extends ChangeNotifier {
       file: MessageFile(url: fileUrl, name: fileName),
       pending: true,
     );
+    final replyId = replyTo?.id;
     messages = [...messages, optimistic];
     notifyListeners();
     try {
@@ -240,12 +250,14 @@ class AppState extends ChangeNotifier {
         type: type,
         fileUrl: fileUrl,
         fileName: fileName,
+        replyTo: replyId,
       );
       final idx = messages.indexWhere((m) => m.id == optimistic.id);
       if (idx >= 0) {
         messages = [...messages]..[idx] = saved;
       }
       _touchChat(chat.id, saved);
+      replyTo = null;
     } catch (e) {
       messages = messages.where((m) => m.id != optimistic.id).toList();
       error = e.toString();

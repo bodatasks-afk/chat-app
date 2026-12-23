@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
 
@@ -127,6 +128,17 @@ class Api {
       req.headers['Authorization'] = 'Bearer $token';
     }
     req.files.add(await http.MultipartFile.fromPath('file', filePath, filename: filename));
+    final streamed = await req.send().timeout(const Duration(minutes: 3));
+    final res = await http.Response.fromStream(streamed);
+    return _decode(res);
+  }
+
+  Future<Map<String, dynamic>> uploadBytes(Uint8List bytes, String filename) async {
+    final req = http.MultipartRequest('POST', _uri('/api/upload'));
+    if (token != null && token!.isNotEmpty) {
+      req.headers['Authorization'] = 'Bearer $token';
+    }
+    req.files.add(http.MultipartFile.fromBytes('file', bytes, filename: filename));
     final streamed = await req.send().timeout(const Duration(minutes: 3));
     final res = await http.Response.fromStream(streamed);
     return _decode(res);

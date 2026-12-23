@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:provider/provider.dart';
@@ -6,6 +8,7 @@ import '../models.dart';
 import '../store.dart';
 import '../theme.dart';
 import 'chat.dart';
+import 'crop.dart';
 
 class ProfileScreen extends StatefulWidget {
   final AppUser user;
@@ -61,14 +64,20 @@ class _ProfileScreenState extends State<ProfileScreen> {
     final app = context.read<AppState>();
     final picked = await ImagePicker().pickImage(
       source: ImageSource.gallery,
-      imageQuality: 88,
-      maxWidth: 1024,
-      maxHeight: 1024,
+      imageQuality: 92,
+      maxWidth: 1600,
+      maxHeight: 1600,
     );
     if (picked == null || !mounted) return;
+    final raw = await picked.readAsBytes();
+    if (!mounted) return;
+    final cropped = await Navigator.of(context).push<Uint8List>(
+      MaterialPageRoute(builder: (_) => CropScreen(bytes: raw)),
+    );
+    if (cropped == null || !mounted) return;
     setState(() => _busy = true);
     try {
-      final up = await app.api.upload(picked.path, picked.name);
+      final up = await app.api.uploadBytes(cropped, 'avatar.png');
       final url = (up['url'] ?? '').toString();
       if (url.isEmpty) throw Exception('رفع فاشل');
       final updated = await app.api.updateProfile(avatar: url);

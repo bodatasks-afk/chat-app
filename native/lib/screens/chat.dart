@@ -257,10 +257,25 @@ class _ChatScreenState extends State<ChatScreen> {
                               final index = msgs.length - 1 - i;
                               final m = msgs[index];
                               final mine = app.user != null && m.sender.id == app.user!.id;
-                              return _bubble(context, app, chat, m, mine, index);
+                              return Dismissible(
+                                key: ValueKey('msg-${m.id}'),
+                                direction: DismissDirection.horizontal,
+                                dismissThresholds: const {
+                                  DismissDirection.startToEnd: 0.22,
+                                  DismissDirection.endToStart: 0.22,
+                                },
+                                background: _swipeBackground(Alignment.centerRight),
+                                secondaryBackground: _swipeBackground(Alignment.centerLeft),
+                                confirmDismiss: (dir) async {
+                                  app.setReply(m);
+                                  return false;
+                                },
+                                child: _bubble(context, app, chat, m, mine, index),
+                              );
                             },
                           ),
               ),
+              if (app.replyTo != null) _replyBar(context, app, app.replyTo!),
               ClipRect(
                 child: BackdropFilter(
                   filter: ImageFilter.blur(sigmaX: 22, sigmaY: 22),
@@ -328,6 +343,72 @@ class _ChatScreenState extends State<ChatScreen> {
             ],
           ),
         ),
+      ),
+    );
+  }
+
+  Widget _swipeBackground(Alignment align) {
+    return Container(
+      alignment: align,
+      padding: const EdgeInsets.symmetric(horizontal: 18),
+      child: const Icon(Icons.reply_rounded, color: Color(0xFFC4B5FD), size: 22),
+    );
+  }
+
+  Widget _replyBar(BuildContext context, AppState app, Message m) {
+    final label = m.deleted
+        ? 'رسالة محذوفة'
+        : (m.type == 'text'
+            ? (m.body.isNotEmpty ? m.body : m.preview)
+            : m.preview);
+    return Container(
+      margin: const EdgeInsets.fromLTRB(10, 0, 10, 6),
+      padding: const EdgeInsets.fromLTRB(10, 8, 6, 8),
+      decoration: BoxDecoration(
+        gradient: const LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [Color(0x2EFFFFFF), Color(0x14FFFFFF)],
+        ),
+        borderRadius: BorderRadius.circular(14),
+        border: Border(
+          right: const BorderSide(color: Color(0xFFA78BFA), width: 3),
+          top: BorderSide(color: Colors.white.withValues(alpha: 0.12)),
+          bottom: BorderSide(color: Colors.white.withValues(alpha: 0.12)),
+          left: BorderSide(color: Colors.white.withValues(alpha: 0.12)),
+        ),
+      ),
+      child: Row(
+        children: [
+          const Icon(Icons.reply_rounded, size: 18, color: Color(0xFFC4B5FD)),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  'رد على ${m.sender.name}',
+                  style: const TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w700,
+                    color: Color(0xFFC4B5FD),
+                  ),
+                ),
+                Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontSize: 12.5, color: kMuted),
+                ),
+              ],
+            ),
+          ),
+          IconButton(
+            icon: const Icon(Icons.close, size: 18, color: kMuted),
+            onPressed: () => app.setReply(null),
+          ),
+        ],
       ),
     );
   }
