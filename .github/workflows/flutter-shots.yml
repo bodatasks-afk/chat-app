@@ -18,11 +18,20 @@ jobs:
           channel: stable
           cache: true
 
+      - name: Add web platform
+        working-directory: native
+        run: |
+          if [ ! -d web ]; then
+            rm -rf /tmp/webs
+            flutter create --platforms=web --org com.chataa --project-name chataa --template=app /tmp/webs >/dev/null
+            cp -r /tmp/webs/web ./web
+          fi
+
       - name: Build web (demo data only)
         working-directory: native
         run: |
           flutter pub get
-          flutter build web --release --dart-define=DEMO=1 --base-href /
+          flutter build web --release --dart-define=DEMO=1
 
       - name: Serve build
         working-directory: native/build/web
