@@ -77,6 +77,8 @@ function userPublic(u) {
     bio: u.bio || '',
     status: isOnline(u.id) ? 'online' : 'offline',
     lastSeen: u.hide_last_seen ? 0 : (u.last_seen || 0),
+    hideLastSeen: !!u.hide_last_seen,
+    hideRead: !!u.hide_read_receipts,
   };
 }
 
@@ -1314,6 +1316,20 @@ app.get('/api/pages', (req, res) => res.json({
 app.get('/api/blocks', requireAuth, async (req, res, next) => {
   try {
     res.json({ blocked: (await data.blockedUsers(req.user.id)).map(userPublic) });
+  } catch (e) { next(e); }
+});
+
+app.post('/api/me/privacy', requireAuth, async (req, res, next) => {
+  try {
+    const patch = {};
+    if (req.body.hideLastSeen !== undefined) patch.hide_last_seen = !!req.body.hideLastSeen;
+    if (req.body.hideRead !== undefined) patch.hide_read_receipts = !!req.body.hideRead;
+    if (!Object.keys(patch).length) return res.status(400).json({ error: 'مفيش تغيير' });
+    await data.updateProfile(req.user.id, patch);
+    invalidateUser(req.user.id);
+    const u = await getUser(req.user.id);
+    emitTo([req.user.id], { type: 'user', user: userPublic(u) });
+    res.json({ ok: true, user: userPublic(u) });
   } catch (e) { next(e); }
 });
 

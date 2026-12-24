@@ -1334,6 +1334,8 @@
       '<button class="btn btn--brand btn--sm" id="pf-save">حفظ</button></div>' +
       '<div class="sep"></div>' +
       '<div class="switch"><span>أصوات الإشعارات</span><div class="sw' + (localStorage.getItem('sound') === '0' ? '' : ' is-on') + '" id="pf-sound"></div></div>' +
+      '<div class="switch"><span>إخفاء آخر ظهور</span><div class="sw' + (u.hideLastSeen ? ' is-on' : '') + '" id="pf-hidelast"></div></div>' +
+      '<div class="switch"><span>إخفاء علامة القراءة</span><div class="sw' + (u.hideRead ? ' is-on' : '') + '" id="pf-hideread"></div></div>' +
       '<div class="switch switch--stack"><span>المظهر</span><div class="seg" id="pf-theme">' +
         '<button data-t="light"' + (S.theme === 'light' ? ' class="is-on"' : '') + '>نهاري</button>' +
         '<button data-t="dark"' + (S.theme === 'dark' ? ' class="is-on"' : '') + '>ليلي</button>' +
@@ -1371,6 +1373,15 @@
       this.classList.toggle('is-on', !on);
       if (!on) beep('send');
     };
+    var privacy = function (el, key) {
+      var on = !el.classList.contains('is-on');
+      var body = {}; body[key] = on;
+      api('/api/me/privacy', { body: body })
+        .then(function (r) { S.me = Object.assign(S.me, r.user); el.classList.toggle('is-on', on); toast(on ? 'اتفعّل' : 'اتقفل'); })
+        .catch(function (e) { toast(e.message); });
+    };
+    $('#pf-hidelast').onclick = function () { privacy(this, 'hideLastSeen'); };
+    $('#pf-hideread').onclick = function () { privacy(this, 'hideRead'); };
     $('#pf-theme').onclick = function (e) {
       var b = e.target.closest('button'); if (!b) return;
       var t = b.getAttribute('data-t');
