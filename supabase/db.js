@@ -314,9 +314,11 @@ async function notificationsFor(userId, limit = 30) {
 }
 
 async function markNotificationsRead(userId) {
-  await rest(`notifications?user_id=eq.${userId}&read_at=is.null`, {
+  // The shared notifications table marks read with a boolean `read`, not a
+  // timestamp; patching a read_at column made this route fail outright.
+  await rest(`notifications?user_id=eq.${userId}&read=is.false`, {
     method: 'PATCH',
-    body: { read_at: new Date().toISOString() },
+    body: { read: true },
     prefer: 'return=minimal',
   });
 }
