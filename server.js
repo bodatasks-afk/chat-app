@@ -814,6 +814,30 @@ app.post('/api/messages/:id/edit', requireAuth, async (req, res, next) => {
   } catch (e) { next(e); }
 });
 
+/* Remind me about this message. The row is the app's own reminder, so it shows
+ * up in the app's reminders list as well as here. */
+app.post('/api/messages/:id/remind', requireAuth, async (req, res, next) => {
+  try {
+    const m = await data.messageById(req.params.id);
+    if (!m || m.deleted) return res.status(404).json({ error: 'الرسالة مش موجودة' });
+    if (!(await isMember(m.chat_id, req.user.id))) return res.status(403).json({ error: 'مش عضو' });
+    const minutes = Number(req.body.minutes);
+    const atMs = Number(req.body.at);
+    let remindAt = null;
+    if (atMs && atMs > Date.now() + 60000) remindAt = new Date(atMs);
+    else if (minutes > 0 && minutes <= 60 * 24 * 365) remindAt = new Date(Date.now() + minutes * 60000);
+    if (!remindAt) return res.status(400).json({ error: 'اختار وقت للتذكير' });
+    await data.reminderCreate({
+      userId: req.user.id,
+      messageId: m.id,
+      chatId: m.chat_id,
+      preview: clampStr(m.body, 120) || null,
+      remindAt: remindAt.toISOString(),
+    });
+    res.json({ ok: true, remindAt: remindAt.toISOString() });
+  } catch (e) { next(e); }
+});
+
 app.post('/api/messages/:id/pin', requireAuth, async (req, res, next) => {
   try {
     const m = await data.messageById(req.params.id);

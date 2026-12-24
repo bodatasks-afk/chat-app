@@ -229,6 +229,23 @@ async function markMessagesRead(chatId, userId) {
   });
 }
 
+// ---------------------------------------------------------------- reminders ---
+// The app's reminder row: the user, the message, the chat, a preview, and when.
+async function reminderCreate({ userId, messageId, chatId, preview, remindAt }) {
+  const rows = await rest('message_reminders', {
+    method: 'POST',
+    body: {
+      user_id: userId,
+      message_id: messageId,
+      conversation_id: chatId,
+      preview: preview || null,
+      remind_at: remindAt,
+    },
+    prefer: 'return=representation',
+  });
+  return one(rows);
+}
+
 // ----------------------------------------------------------------- channels ---
 // The app owns the channel model: channels + channel_posts + channel_admins +
 // channel_subscribers. The site reads and writes those same tables so a channel
@@ -1278,6 +1295,7 @@ module.exports = {
   lastMessage,
   sendMessage,
   markRead,
+  reminderCreate,
   channelsList,
   channelById,
   channelByUsername,

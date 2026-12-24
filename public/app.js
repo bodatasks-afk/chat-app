@@ -1544,6 +1544,7 @@
     openSheet('<h3>' + (mine ? 'رسالتك' : esc(m.sender.name)) + '</h3>' +
       '<div class="reactbar">' + EMO.map(function (e) { return '<button data-emo="' + e + '">' + e + '</button>'; }).join('') + '</div>' +
       '<button class="row" id="mm-reply">رد</button>' +
+      '<button class="row" id="mm-remind">ذكّرني بالرسالة</button>' +
       (m.type !== 'deleted' ? '<button class="row" id="mm-fwd">تحويل</button>' : '') +
       (mine && m.type === 'text' && !m.deleted ? '<button class="row" id="mm-edit">تعديل الرسالة</button>' : '') +
       (m.type !== 'deleted' ? '<button class="row" id="mm-pin">' + (m.pinned ? 'إلغاء التثبيت' : 'تثبيت في المحادثة') + '</button>' : '') +
@@ -1570,6 +1571,22 @@
     if ($('#mm-pin')) $('#mm-pin').onclick = function () {
       api('/api/messages/' + m.id + '/pin', { body: { pinned: !m.pinned } })
         .then(function (r) { replaceMessage(r.message); closeSheet(); toast(r.message.pinned ? 'اتثبتت' : 'التثبيت اتلغى'); loadPins(); });
+    };
+    if ($('#mm-remind')) $('#mm-remind').onclick = function () {
+      var opts = [[60, 'بعد ساعة'], [180, 'بعد ٣ ساعات'], [1440, 'بكرة'], [10080, 'بعد أسبوع']];
+      openSheet('<h3>ذكّرني بالرسالة</h3>' + opts.map(function (o) {
+        return '<button class="row" data-rem="' + o[0] + '">' + o[1] + '</button>';
+      }).join(''));
+      $$('#sheet-panel [data-rem]').forEach(function (b) {
+        b.onclick = function () {
+          api('/api/messages/' + m.id + '/remind', { body: { minutes: Number(b.getAttribute('data-rem')) } })
+            .then(function (r) {
+              closeSheet();
+              toast('هفكّرك ' + new Date(r.remindAt).toLocaleString('ar-EG'));
+            })
+            .catch(function (e) { toast(e.message); });
+        };
+      });
     };
     if ($('#mm-copy')) $('#mm-copy').onclick = function () {
       navigator.clipboard.writeText(m.body).then(function () { toast('اتنقلت'); closeSheet(); });
