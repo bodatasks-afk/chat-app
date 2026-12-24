@@ -1556,6 +1556,32 @@ app.post('/api/push/subscribe', requireAuth, async (req, res, next) => {
   } catch (e) { next(e); }
 });
 
+/* A test notification for the person asking: it goes through the same
+   dispatcher the database trigger calls, so what it returns is what a real
+   notification does for this account, on every surface it has. */
+app.post('/api/push/test', requireAuth, async (req, res, next) => {
+  try {
+    if (!rateLimit('pushtest:' + req.user.id, 5, 60 * 1000)) return res.status(429).json({ error: 'استنى شوية وجرب تاني' });
+    const cfg = await data.pushConfig();
+    if (!cfg.url || !cfg.secret) return res.status(400).json({ error: 'إعدادات الإشعارات مش مظبوطة على السيرفر' });
+    const r = await fetch(cfg.url + '/functions/v1/send-push', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-push-secret': cfg.secret,
+        Authorization: 'Bearer ' + cfg.anon,
+      },
+      body: JSON.stringify({
+        user_id: req.user.id,
+        record: { type: 'push_test' },
+        data: { type: 'push_test', preview: 'الإشعارات شغالة على المتصفح ده' },
+      }),
+    });
+    const j = await r.json().catch(function () { return {}; });
+    res.json(Object.assign({ ok: r.ok }, j));
+  } catch (e) { next(e); }
+});
+
 app.get('/api/admin/log', requireAuth, requireAdmin, async (req, res, next) => {
   try {
     res.json({ log: await data.adminLogList(200) });

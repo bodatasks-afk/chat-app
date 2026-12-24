@@ -699,6 +699,15 @@ async function pushDeviceRemove(token) {
   });
 }
 
+/** The trigger's own push settings, so the site can call the same dispatcher
+ *  the trigger calls instead of carrying a second copy of the logic. */
+async function pushConfig() {
+  const rows = await rest('push_config?select=name,value');
+  const m = {};
+  for (const r of rows || []) m[r.name] = r.value;
+  return { url: m.project_url || '', anon: m.anon_key || '', secret: m.push_webhook_secret || '' };
+}
+
 async function pushSubSave({ userId, endpoint, p256dh, auth }) {
   await rest('web_push_subs?on_conflict=endpoint', {
     method: 'POST',
@@ -1360,6 +1369,7 @@ module.exports = {
   pushDevicesFor,
   pushDeviceRemove,
   pushSubSave,
+  pushConfig,
   pushSubsFor,
   pushSubRemove,
 

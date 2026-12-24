@@ -1376,7 +1376,8 @@
       '<div class="sep"></div>' +
       '<button class="row" id="pf-cache">مساحة الكاش: <span id="pf-cache-size">…</span></button>' +
       '<button class="row" id="pf-clear-cache">مسح الكاش وإعادة التحميل</button>' +
-      '<button class="row" id="pf-notif">تشغيل الإشعارات</button>' +
+      '<button class="row" id="pf-notif">الإشعارات: <span id="pf-notif-state">…</span></button>' +
+      '<button class="row hidden" id="pf-notif-test">إرسال إشعار تجريبي للجهاز ده</button>' +
       '<button class="row" id="pf-lock">قفل التطبيق برقم سري</button>' +
       '<button class="row" id="pf-channels">القنوات العامة</button>' +
       '<button class="row" id="pf-folders">المجلدات</button>' +
@@ -1448,7 +1449,31 @@
     $('#pf-clear-cache').onclick = function () {
       clearAppCache().then(function () { toast('اتمسح — بيعيد التحميل'); setTimeout(function () { location.reload(); }, 600); });
     };
-    $('#pf-notif').onclick = enableNotifications;
+    paintNotifState();
+    $('#pf-notif').onclick = function () {
+      if (!('Notification' in window)) return toast('المتصفح مش بيدعم الإشعارات');
+      if (Notification.permission === 'denied') {
+        return toast('الإشعارات مقفولة من إعدادات المتصفح: الموقع ده ← الإشعارات ← السماح');
+      }
+      Notification.requestPermission().then(function (p) {
+        if (p !== 'granted') { paintNotifState(); return toast('الإشعارات مرفوضة من المتصفح'); }
+        subscribePush().then(function (sub) {
+          paintNotifState();
+          toast(sub ? 'الإشعارات اتشغلت على المتصفح ده' : 'المتصفح رفض الاشتراك');
+        });
+      });
+    };
+    $('#pf-notif-test').onclick = function () {
+      var b = this;
+      b.disabled = true;
+      b.textContent = 'بيتبعت…';
+      api('/api/push/test', { body: {} }).then(function (r) {
+        toast(r.web_sent > 0 ? 'اتبعت لـ ' + r.web_sent + ' متصفح' : 'مفيش اشتراك متسجل للجهاز ده');
+      }).catch(function (e) { toast(e.message || 'الإرسال فشل'); }).then(function () {
+        b.disabled = false;
+        b.textContent = 'إرسال إشعار تجريبي للجهاز ده';
+      });
+    };
     $('#pf-folders').onclick = function () { closeSheet(); foldersSheet(); };
     $('#pf-channels').onclick = function () { closeSheet(); channelsSheet(); };
     $('#pf-lock').onclick = function () {
@@ -2296,6 +2321,40 @@
     }).catch(function (e) {
       console.warn('push subscribe failed', e);
       return null;
+    });
+  }
+
+  /* What the settings row says: the truth for this browser, not a guess.
+     permission granted + a live subscription = on; granted with no
+     subscription = the browser allows it but nothing is registered, so the row
+     offers to finish it; denied = the person has to change it in the browser. */
+  function paintNotifState() {
+    var el = $('#pf-notif-state');
+    var test = $('#pf-notif-test');
+    if (!el) return;
+    if (!('Notification' in window) || !('PushManager' in window)) {
+      el.textContent = 'المتصفح مش بيدعمها';
+      if (test) test.classList.add('hidden');
+      return;
+    }
+    if (Notification.permission === 'denied') {
+      el.textContent = 'مقفولة من المتصفح';
+      if (test) test.classList.add('hidden');
+      return;
+    }
+    if (Notification.permission !== 'granted') {
+      el.textContent = 'مش مفعّلة — اضغط للتفعيل';
+      if (test) test.classList.add('hidden');
+      return;
+    }
+    el.textContent = 'بنتأكد…';
+    navigator.serviceWorker.ready.then(function (reg) {
+      return reg.pushManager.getSubscription();
+    }).then(function (sub) {
+      el.textContent = sub ? 'مفعّلة على المتصفح ده' : 'مسموحة بس مش مسجّلة — اضغط';
+      if (test) test.classList.toggle('hidden', !sub);
+    }).catch(function () {
+      el.textContent = 'مسموحة بس مش مسجّلة — اضغط';
     });
   }
 
