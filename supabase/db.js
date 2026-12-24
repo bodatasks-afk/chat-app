@@ -180,7 +180,7 @@ async function lastMessage(chatId) {
   return one((rows || []).map(shapeMessage));
 }
 
-async function sendMessage({ chatId, senderId, body, kind = 'text', mediaPath = null, replyTo = null, forwarded = false }) {
+async function sendMessage({ chatId, senderId, body, kind = 'text', mediaPath = null, replyTo = null, forwarded = false, fileName = null, fileSize = null, mime = null, clientId = null }) {
   const rows = await rest('messages', {
     method: 'POST',
     body: [{
@@ -191,6 +191,10 @@ async function sendMessage({ chatId, senderId, body, kind = 'text', mediaPath = 
       media_path: mediaPath,
       reply_to: replyTo,
       forwarded,
+      web_file_name: fileName,
+      web_file_size: fileSize,
+      web_mime: mime,
+      web_client_id: clientId,
     }],
     prefer: 'return=representation',
   });
@@ -866,6 +870,123 @@ async function purgeUser(userId) {
   await patch(`profiles?id=eq.${userId}`, { deleted_at: now, is_suspended: true });
 }
 
+// ----------------------------------------------------- site-side additions ---
+// Small pieces the converted server needs that the app never asked for.
+
+/** The live state of one account: role, ban, suspension, deletion. Read on every
+ *  request so a change made in the app applies here immediately. */
+async function profileState(id) {
+  return one(await rest(`profiles?select=id,username,full_name,avatar_url,bio,role,is_banned,is_suspended,deleted_at,last_seen_at&id=eq.${id}`));
+}
+
+async function updateProfile(id, patch) {
+  const body = {};
+  for (const [k, v] of Object.entries(patch)) if (v !== undefined) body[k] = v;
+  if (!Object.keys(body).length) return null;
+  body.updated_at = new Date().toISOString();
+  const rows = await rest(`profiles?id=eq.${id}`, { method: 'PATCH', body, prefer: 'return=representation' });
+  return one(rows);
+}
+
+/** Sign-up through Supabase Auth, then the profile row the app reads. */
+async function register({ username, name, password }) {
+  const email = `${String(username).toLowerCase()}@lamma.local`;
+  const res = await fetch(`${SUPABASE_URL}/auth/v1/signup`, {
+    method: 'POST',
+    headers: { apikey: SERVICE_KEY, Authorization: `Bearer ${SERVICE_KEY}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email, password, data: { username: String(username).toLowerCase(), full_name: name } }),
+  });
+  if (!res.ok) {
+    const t = await res.text().catch(() => '');
+    throw new Error(`signup failed ${res.status} ${t.slice(0, 160)}`);
+  }
+  const out = await res.json();
+  const id = out.user?.id || out.id;
+  if (!id) throw new Error('signup returned no user');
+  // the trigger creates the profile; make sure the name and username are set
+  await rest(`profiles?id=eq.${id}`, {
+    method: 'PATCH',
+    body: { username: String(username).toLowerCase(), full_name: name },
+    prefer: 'return=minimal',
+  }).catch(() => {});
+  return { id, email };
+}
+
+async function searchUsers(q, exceptId) {
+  const term = String(q || '').trim();
+  let path = 'profiles?select=id,username,full_name,avatar_url,bio,role,last_seen_at&is_banned=is.false&deleted_at=is.null';
+  if (term) path += `&or=(username.ilike.*${encodeURIComponent(term)}*,full_name.ilike.*${encodeURIComponent(term)}*)`;
+  if (exceptId) path += `&id=neq.${exceptId}`;
+  path += '&order=full_name.asc&limit=50';
+  const rows = await rest(path);
+  return (rows || []).map((p) => ({
+    id: p.id, username: p.username, name: p.full_name, avatar: p.avatar_url, bio: p.bio,
+    role: p.role, banned: false,
+    last_seen: p.last_seen_at ? Date.parse(p.last_seen_at) : null,
+  }));
+}
+
+async function messageById(id) {
+  const r = one(await rest(`messages?select=${MESSAGE_COLUMNS},web_file_name,web_mime,web_file_size&id=eq.${id}`));
+  if (!r) return null;
+  const m = shapeMessage(r);
+  m.file_name = r.web_file_name;
+  m.mime = r.web_mime;
+  m.file_size = r.web_file_size;
+  return m;
+}
+
+async function messageByClientId(chatId, senderId, clientId) {
+  const r = one(await rest(`messages?select=${MESSAGE_COLUMNS}&conversation_id=eq.${chatId}&sender_id=eq.${senderId}&web_client_id=eq.${encodeURIComponent(clientId)}&limit=1`));
+  return r ? shapeMessage(r) : null;
+}
+
+/** The direct chat between two people, if it exists. */
+async function findDirect(a, b) {
+  const mine = await rest(`conversation_members?select=conversation_id&user_id=eq.${a}`);
+  if (!mine || !mine.length) return null;
+  const ids = mine.map((m) => m.conversation_id).join(',');
+  const theirs = await rest(`conversation_members?select=conversation_id&user_id=eq.${b}&conversation_id=in.(${ids})`);
+  if (!theirs || !theirs.length) return null;
+  for (const t of theirs) {
+    const c = one(await rest(`conversations?select=id,is_group&id=eq.${t.conversation_id}`));
+    if (c && !c.is_group) return chatById(c.id);
+  }
+  return null;
+}
+
+async function createChat({ isGroup, title = null, createdBy }) {
+  const rows = await rest('conversations', {
+    method: 'POST',
+    body: [{ is_group: !!isGroup, title, created_by: createdBy, last_message_at: new Date().toISOString() }],
+    prefer: 'return=representation',
+  });
+  return one(rows).id;
+}
+
+async function addMember(chatId, userId, role = 'member') {
+  await rest('conversation_members?on_conflict=conversation_id,user_id', {
+    method: 'POST',
+    body: [{ conversation_id: chatId, user_id: userId, role, last_read_at: new Date().toISOString() }],
+    prefer: 'resolution=ignore-duplicates,return=minimal',
+  });
+}
+
+async function unreadCount(chatId, userId, since) {
+  let path = `messages?select=id&conversation_id=eq.${chatId}&deleted=is.false&sender_id=neq.${userId}`;
+  if (since) path += `&created_at=gt.${new Date(since).toISOString()}`;
+  const rows = await rest(path);
+  return (rows || []).length;
+}
+
+async function notify(userId, { type = 'message', conversationId = null, messageId = null, title = '' } = {}) {
+  await rest('notifications', {
+    method: 'POST',
+    body: [{ user_id: userId, type, conversation_id: conversationId, message_id: messageId }],
+    prefer: 'return=minimal',
+  }).catch(() => {});
+}
+
 module.exports = {
   emailForLogin,
   signInWithPassword,
@@ -946,6 +1067,18 @@ module.exports = {
 
   adminLog,
   adminLogList,
+
+  profileState,
+  updateProfile,
+  register,
+  searchUsers,
+  messageById,
+  messageByClientId,
+  findDirect,
+  createChat,
+  addMember,
+  unreadCount,
+  notify,
 
   sessionCreate,
   sessionByToken,

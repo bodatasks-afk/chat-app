@@ -1,0 +1,627 @@
+'use strict';
+// Staging server: the web chat on the shared Supabase database.
+//
+// This is the converted server. It speaks the same JSON as the old one so the
+// pages in public/ do not change, but every read and write goes through
+// supabase/db.js to the same tables the app uses.
+//
+// Converted so far: config, register, login, logout, me, users, chats, messages,
+// read receipts, presence and the realtime relay. Everything not yet converted
+// answers 501 with a clear message instead of quietly touching the old file.
+
+const path = require('path');
+const crypto = require('crypto');
+const http = require('http');
+const express = require('express');
+const { WebSocketServer, WebSocket } = require('ws');
+const data = require('./supabase/db');
+
+const ROOT = __dirname;
+const PORT = Number(process.env.PORT) || 3001;
+const nowMs = () => Date.now();
+const clampStr = (s, n) => String(s == null ? '' : s).slice(0, n);
+
+/* ---------------- settings ---------------- */
+const DEFAULT_SETTINGS = {
+  appName: 'محادثات',
+  tagline: 'رسايلك كلها في مكان واحد',
+  brand: '#F4693C',
+  icon: '',
+  registrationOpen: '1',
+  splashEnabled: '1',
+  welcome: 'أهلاً بيك في محادثات',
+  maintenance: '0',
+  terms: '',
+  privacy: '',
+  bannedWords: '',
+  rateLimit: '0',
+};
+let SETTINGS = { ...DEFAULT_SETTINGS };
+
+async function loadSettings() {
+  const all = await data.allSettings();
+  SETTINGS = { ...DEFAULT_SETTINGS, ...all };
+}
+const getSetting = (k) => (SETTINGS[k] === undefined || SETTINGS[k] === null ? (DEFAULT_SETTINGS[k] ?? '') : SETTINGS[k]);
+async function setSetting(k, v) {
+  SETTINGS[k] = String(v ?? '');
+  await data.setSetting(k, String(v ?? ''));
+}
+
+function publicConfig() {
+  return {
+    appName: getSetting('appName'),
+    tagline: getSetting('tagline'),
+    brand: getSetting('brand'),
+    icon: getSetting('icon'),
+    registrationOpen: getSetting('registrationOpen') === '1',
+    splashEnabled: getSetting('splashEnabled') === '1',
+    welcome: getSetting('welcome'),
+    maintenance: getSetting('maintenance') === '1',
+  };
+}
+
+/* ---------------- shapes ---------------- */
+function userPublic(u) {
+  if (!u) return null;
+  return {
+    id: u.id,
+    username: u.username,
+    name: u.name,
+    avatar: u.avatar,
+    role: u.role,
+    bio: u.bio || '',
+    status: u.status || 'online',
+    lastSeen: u.last_seen || 0,
+  };
+}
+
+const userCache = new Map();
+async function getUser(id) {
+  if (!id) return null;
+  const hit = userCache.get(id);
+  if (hit && Date.now() - hit.t < 5000) return hit.u;
+  const u = await data.userById(id);
+  if (userCache.size > 3000) userCache.clear();
+  userCache.set(id, { u, t: Date.now() });
+  return u;
+}
+const invalidateUser = (id) => userCache.delete(id);
+
+const isMember = (chatId, userId) => data.isMember(chatId, userId);
+const memberIds = (chatId) => data.memberIds(chatId);
+async function blockedEither(a, b) {
+  return (await data.isBlocked(a, b)) || (await data.isBlocked(b, a));
+}
+
+async function messageOut(row) {
+  if (!row) return null;
+  const sender = row.sender_id ? await getUser(row.sender_id) : null;
+  let reply = null;
+  if (row.reply_to) {
+    const r = await data.messageById(row.reply_to);
+    if (r) {
+      const rs = r.sender_id ? await getUser(r.sender_id) : null;
+      reply = {
+        id: r.id,
+        body: r.deleted ? '' : (r.body || ''),
+        sender: rs ? userPublic(rs) : { id: 0, name: 'النظام', avatar: null },
+      };
+    }
+  }
+  return {
+    id: row.id,
+    chatId: row.chat_id,
+    type: row.type,
+    body: row.deleted ? '' : (row.body || ''),
+    file: row.deleted || !row.file_url ? null : {
+      url: row.file_url,
+      name: row.file_name || null,
+      size: row.file_size || null,
+      mime: row.mime || null,
+    },
+    reply,
+    deleted: !!row.deleted,
+    forwarded: !!row.forwarded,
+    sender: sender ? userPublic(sender) : { id: 0, name: 'النظام', avatar: null },
+    createdAt: row.created_at,
+    editedAt: row.edited_at || null,
+  };
+}
+
+async function chatForUser(chatId, userId) {
+  const chat = await data.chatById(chatId);
+  if (!chat) return null;
+  if (!(await isMember(chatId, userId))) return null;
+  const membersRaw = await data.chatMembers(chatId);
+  const members = membersRaw.map((m) => ({
+    ...userPublic({
+      id: m.user_id,
+      username: m.profiles?.username,
+      name: m.profiles?.full_name,
+      avatar: m.profiles?.avatar_url,
+      role: m.profiles?.role === 'administrator' || m.profiles?.role === 'super_administrator' ? 'admin' : (m.profiles?.role || 'user'),
+      bio: m.profiles?.bio,
+      last_seen: m.profiles?.last_seen_at ? Date.parse(m.profiles.last_seen_at) : 0,
+    }),
+    muted: !!m.muted,
+    member_role: m.role || 'member',
+    joinedAt: m.joined_at ? Date.parse(m.joined_at) : 0,
+  }));
+  const mine = membersRaw.find((m) => m.user_id === userId) || {};
+  const last = await data.lastMessage(chatId);
+  const unread = await data.unreadCount(chatId, userId, mine.last_read_at);
+  const other = chat.type === 'direct' ? members.find((m) => m.id !== userId) : null;
+  return {
+    id: chat.id,
+    type: chat.type,
+    title: chat.type === 'direct' ? (other ? other.name : 'محادثة') : (chat.title || 'جروب'),
+    avatar: chat.type === 'direct' ? (other ? other.avatar : null) : chat.avatar,
+    other: other ? userPublic(other) : null,
+    members,
+    muted: !!mine.muted,
+    notify: mine.notify_tone || 'all',
+    favorite: !!mine.pinned,
+    archived: !!mine.archived,
+    inviteCode: chat.invite_code || null,
+    slowMode: 0,
+    disappear: 0,
+    handle: null,
+    about: '',
+    unread,
+    lastMessage: last ? await messageOut(last) : null,
+    updatedAt: chat.last_message_at,
+    createdAt: chat.created_at,
+  };
+}
+
+/* ---------------- app ---------------- */
+const app = express();
+app.set('trust proxy', 1);
+app.use(express.json({ limit: '2mb' }));
+app.use(express.urlencoded({ extended: true, limit: '2mb' }));
+
+/* maintenance mode, before the routes */
+app.use('/api', async (req, res, next) => {
+  if (getSetting('maintenance') !== '1') return next();
+  if (req.path.startsWith('/admin') || req.path === '/login' || req.path === '/register' || req.path === '/config') return next();
+  const u = await authUser(req);
+  if (u && (u.role === 'admin' || u.role === 'moderator')) return next();
+  return res.status(503).json({ error: 'التطبيق في وضع الصيانة، جرب تاني بعد شوية', maintenance: true });
+});
+
+/* ---------------- auth ---------------- */
+function tokenFrom(req) {
+  const h = req.headers.authorization || '';
+  if (h.startsWith('Bearer ')) return h.slice(7).trim();
+  const c = req.headers.cookie || '';
+  const m = c.match(/(?:^|;\s*)sid=([^;]+)/);
+  return m ? decodeURIComponent(m[1]) : null;
+}
+const sha = (s) => crypto.createHash('sha256').update(s).digest('hex');
+
+// Every request reads the shared profile, so a ban or a role change made in the
+// app bites here on the next request instead of waiting for the cookie to expire.
+async function authUser(req) {
+  const t = tokenFrom(req);
+  if (!t) return null;
+  const s = await data.sessionByToken(sha(t));
+  if (!s) return null;
+  const p = await data.profileState(s.user_id);
+  if (!p) return null;
+  if (p.is_banned || p.is_suspended || p.deleted_at) return null;
+  return {
+    id: p.id,
+    username: p.username,
+    name: p.full_name,
+    avatar: p.avatar_url,
+    bio: p.bio,
+    role: p.role === 'administrator' || p.role === 'super_administrator' ? 'admin' : (p.role === 'moderator' ? 'moderator' : 'user'),
+    banned: false,
+    status: 'online',
+    last_seen: p.last_seen_at ? Date.parse(p.last_seen_at) : 0,
+  };
+}
+
+async function requireAuth(req, res, next) {
+  try {
+    const u = await authUser(req);
+    if (!u) return res.status(401).json({ error: 'محتاج تسجل دخول' });
+    req.user = u;
+    if (!u.last_seen || nowMs() - u.last_seen > 60000) {
+      data.touchLastSeen(u.id).catch(() => {});
+    }
+    next();
+  } catch (e) {
+    next(e);
+  }
+}
+function requireAdmin(req, res, next) {
+  if (!req.user || req.user.role !== 'admin') return res.status(403).json({ error: 'مش مسموح' });
+  next();
+}
+
+const loginHits = new Map();
+function rateLimit(key, max, windowMs) {
+  const t = Date.now();
+  const arr = (loginHits.get(key) || []).filter((x) => t - x < windowMs);
+  arr.push(t);
+  loginHits.set(key, arr);
+  return arr.length <= max;
+}
+
+function setSessionCookie(res, token) {
+  const secure = (process.env.PUBLIC_HTTPS === '1') || process.env.NODE_ENV === 'production';
+  res.setHeader('Set-Cookie', 'sid=' + token + '; Path=/; HttpOnly; SameSite=Lax; Max-Age=' + (60 * 60 * 24 * 30) + (secure ? '; Secure' : ''));
+}
+async function issueToken(userId) {
+  const token = crypto.randomBytes(24).toString('hex');
+  await data.sessionCreate({ token: sha(token), userId });
+  return token;
+}
+
+app.post('/api/register', async (req, res, next) => {
+  try {
+    if (getSetting('registrationOpen') !== '1') return res.status(403).json({ error: 'التسجيل مقفول حالياً' });
+    const ip = req.ip || 'x';
+    if (!rateLimit('reg:' + ip, Number(process.env.REG_LIMIT) || 20, 60 * 60 * 1000)) {
+      return res.status(429).json({ error: 'محاولات كتير، جرب بعد شوية' });
+    }
+    const username = clampStr(req.body.username, 32).trim().toLowerCase();
+    const name = clampStr(req.body.name, 40).trim() || username;
+    const pass = String(req.body.password || '');
+    if (!/^[a-z0-9_.]{3,32}$/.test(username)) return res.status(400).json({ error: 'اسم المستخدم لازم ٣ حروف على الأقل وبحروف إنجليزي وأرقام بس' });
+    if (pass.length < 6) return res.status(400).json({ error: 'الباسورد لازم ٦ حروف على الأقل' });
+    if (await data.userByUsername(username)) return res.status(409).json({ error: 'اسم المستخدم ده محجوز، اختار غيره' });
+    const made = await data.register({ username, name, password: pass });
+    const token = await issueToken(made.id);
+    setSessionCookie(res, token);
+    res.json({ token, user: userPublic(await getUser(made.id)) });
+  } catch (e) { next(e); }
+});
+
+app.post('/api/login', async (req, res, next) => {
+  try {
+    const username = clampStr(req.body.username, 32).trim().toLowerCase();
+    const pass = String(req.body.password || '');
+    if (!rateLimit('login:' + (req.ip || 'x'), Number(process.env.LOGIN_LIMIT) || 30, 15 * 60 * 1000)) {
+      return res.status(429).json({ error: 'محاولات دخول كتير، جرب بعد ربع ساعة' });
+    }
+    if (username && !rateLimit('loginuser:' + username, 10, 15 * 60 * 1000)) {
+      return res.status(429).json({ error: 'محاولات دخول كتير على الحساب ده، جرب بعد ربع ساعة' });
+    }
+    const email = await data.emailForLogin(username);
+    if (!email) return res.status(401).json({ error: 'اسم المستخدم أو الباسورد غلط' });
+    const auth = await data.signInWithPassword(email, pass);
+    if (!auth || !auth.user) return res.status(401).json({ error: 'اسم المستخدم أو الباسورد غلط' });
+    const p = await data.profileState(auth.user.id);
+    if (!p) return res.status(401).json({ error: 'اسم المستخدم أو الباسورد غلط' });
+    if (p.is_banned || p.is_suspended) return res.status(403).json({ error: 'حسابك محظور. كلم الإدارة' });
+    const token = await issueToken(p.id);
+    await data.touchLastSeen(p.id);
+    setSessionCookie(res, token);
+    res.json({ token, user: userPublic(await getUser(p.id)) });
+  } catch (e) { next(e); }
+});
+
+app.post('/api/logout', requireAuth, async (req, res, next) => {
+  try {
+    const t = tokenFrom(req);
+    if (t) await data.sessionDestroy(sha(t));
+    res.json({ ok: true });
+  } catch (e) { next(e); }
+});
+
+app.get('/api/me', requireAuth, (req, res) => {
+  res.json({ user: Object.assign(userPublic(req.user), { email: '' }), config: publicConfig() });
+});
+
+app.get('/api/config', (req, res) => res.json(publicConfig()));
+
+app.post('/api/me', requireAuth, async (req, res, next) => {
+  try {
+    const name = clampStr(req.body.name, 40).trim();
+    const bio = clampStr(req.body.bio, 120).trim();
+    const avatar = req.body.avatar === undefined ? req.user.avatar : clampStr(req.body.avatar, 300);
+    await data.updateProfile(req.user.id, { full_name: name || undefined, bio, avatar_url: avatar });
+    invalidateUser(req.user.id);
+    const u = userPublic(await getUser(req.user.id));
+    emitTo([req.user.id], { type: 'user', user: u });
+    res.json({ user: u });
+  } catch (e) { next(e); }
+});
+
+/* ---------------- users ---------------- */
+app.get('/api/users', requireAuth, async (req, res, next) => {
+  try {
+    const q = clampStr(req.query.q, 40).trim();
+    const rows = await data.searchUsers(q, req.user.id);
+    res.json({ users: rows.map(userPublic) });
+  } catch (e) { next(e); }
+});
+
+app.get('/api/users/:id', requireAuth, async (req, res, next) => {
+  try {
+    const u = await data.userById(req.params.id);
+    if (!u) return res.status(404).json({ error: 'المستخدم مش موجود' });
+    res.json({ user: userPublic(u) });
+  } catch (e) { next(e); }
+});
+
+app.post('/api/users/:id/block', requireAuth, async (req, res, next) => {
+  try {
+    if (req.body.blocked === false) await data.unblockUser(req.user.id, req.params.id);
+    else await data.blockUser(req.user.id, req.params.id);
+    res.json({ ok: true });
+  } catch (e) { next(e); }
+});
+
+/* ---------------- chats ---------------- */
+app.get('/api/chats', requireAuth, async (req, res, next) => {
+  try {
+    const list = await data.chatsFor(req.user.id);
+    const chats = [];
+    for (const c of list) {
+      const full = await chatForUser(c.id, req.user.id);
+      if (full) chats.push(full);
+    }
+    chats.sort((a, b) => b.updatedAt - a.updatedAt);
+    res.json({ chats });
+  } catch (e) { next(e); }
+});
+
+app.post('/api/chats', requireAuth, async (req, res, next) => {
+  try {
+    const type = req.body.type === 'group' ? 'group' : 'direct';
+    let ids = Array.isArray(req.body.memberIds) ? req.body.memberIds.filter((x) => x && x !== req.user.id) : [];
+    ids = [...new Set(ids)];
+    const known = [];
+    for (const id of ids) if (await data.userById(id)) known.push(id);
+    ids = known;
+    if (!ids.length) return res.status(400).json({ error: 'اختار حد تبدأ معاه محادثة' });
+    if (type === 'direct') {
+      if (ids.length > 1) return res.status(400).json({ error: 'المحادثة الفردية لشخص واحد' });
+      const other = ids[0];
+      if (await blockedEither(req.user.id, other)) return res.status(403).json({ error: 'مش ممكن تبدأ محادثة مع الشخص ده' });
+      const existing = await data.findDirect(req.user.id, other);
+      if (existing) {
+        await data.addMember(existing.id, req.user.id);
+        await data.addMember(existing.id, other);
+        return res.json({ chat: await chatForUser(existing.id, req.user.id) });
+      }
+      const chatId = await data.createChat({ isGroup: false, createdBy: req.user.id });
+      await data.addMember(chatId, req.user.id);
+      await data.addMember(chatId, other);
+      const chat = await chatForUser(chatId, req.user.id);
+      emitTo([other], { type: 'chat-new', chat: await chatForUser(chatId, other) });
+      return res.json({ chat });
+    }
+    const title = clampStr(req.body.title || req.body.name, 60).trim() || 'جروب جديد';
+    const chatId = await data.createChat({ isGroup: true, title, createdBy: req.user.id });
+    await data.addMember(chatId, req.user.id, 'owner');
+    for (const id of ids) await data.addMember(chatId, id);
+    for (const id of [req.user.id, ...ids]) emitTo([id], { type: 'chat-new', chat: await chatForUser(chatId, id) });
+    res.json({ chat: await chatForUser(chatId, req.user.id) });
+  } catch (e) { next(e); }
+});
+
+app.get('/api/chats/:id', requireAuth, async (req, res, next) => {
+  try {
+    const chat = await chatForUser(req.params.id, req.user.id);
+    if (!chat) return res.status(404).json({ error: 'المحادثة مش موجودة' });
+    res.json({ chat });
+  } catch (e) { next(e); }
+});
+
+app.get('/api/chats/:id/messages', requireAuth, async (req, res, next) => {
+  try {
+    const chatId = req.params.id;
+    if (!(await isMember(chatId, req.user.id))) return res.status(403).json({ error: 'مش عضو في المحادثة' });
+    const before = req.query.before ? Number(req.query.before) : 0;
+    const limit = Math.min(Number(req.query.limit) || 40, 100);
+    const rows = await data.messagesPage(chatId, { before: before || undefined, limit });
+    const out = [];
+    for (const r of rows) out.push(await messageOut(r));
+    res.json({ messages: out });
+  } catch (e) { next(e); }
+});
+
+const sendHits = new Map();
+app.post('/api/chats/:id/messages', requireAuth, async (req, res, next) => {
+  try {
+    const chatId = req.params.id;
+    if (!(await isMember(chatId, req.user.id))) return res.status(403).json({ error: 'مش عضو في المحادثة' });
+    const rl = Number(getSetting('rateLimit')) || 0;
+    if (rl > 0 && req.user.role === 'user') {
+      const nowT = Date.now();
+      const arr = (sendHits.get(req.user.id) || []).filter((x) => nowT - x < 60000);
+      if (arr.length >= rl) return res.status(429).json({ error: 'بتبعت بسرعة — استنى شوية' });
+      arr.push(nowT);
+      sendHits.set(req.user.id, arr);
+    }
+    const banned = String(getSetting('bannedWords') || '').split(',').map((w) => w.trim()).filter(Boolean);
+    if (banned.length && req.user.role === 'user') {
+      const txt = String(req.body.body || '');
+      if (banned.some((w) => txt.includes(w))) return res.status(400).json({ error: 'الرسالة فيها كلمة ممنوعة' });
+    }
+    const chat = await data.chatById(chatId);
+    if (!chat) return res.status(404).json({ error: 'المحادثة مش موجودة' });
+    if (chat.type === 'direct') {
+      const other = (await memberIds(chatId)).find((id) => id !== req.user.id);
+      if (other && (await blockedEither(req.user.id, other))) return res.status(403).json({ error: 'مش ممكن تبعت رسالة في المحادثة دي' });
+    }
+    let type = String(req.body.type || 'text');
+    if (!['text', 'image', 'video', 'audio', 'file'].includes(type)) type = 'text';
+    const body = clampStr(req.body.body, 4000);
+    const fileUrl = req.body.fileUrl ? clampStr(req.body.fileUrl, 400) : null;
+    if (!body && !fileUrl) return res.status(400).json({ error: 'الرسالة فاضية' });
+    if (fileUrl && !/^(\/uploads\/|\/storage\/|https?:\/\/)[a-z0-9._:\/-]+$/i.test(fileUrl)) return res.status(400).json({ error: 'ملف غير صالح' });
+    let replyTo = req.body.replyTo || null;
+    if (replyTo) {
+      const rm = await data.messageById(replyTo);
+      if (!rm || rm.chat_id !== chatId) replyTo = null;
+    }
+    const clientId = clampStr(req.body.clientId, 80).trim() || null;
+    if (clientId) {
+      const dup = await data.messageByClientId(chatId, req.user.id, clientId);
+      if (dup) return res.json({ message: await messageOut(dup), duplicate: true });
+    }
+    const row = await data.sendMessage({
+      chatId, senderId: req.user.id, body, kind: type, mediaPath: fileUrl,
+      replyTo, fileName: clampStr(req.body.fileName, 200) || null,
+      fileSize: Number(req.body.fileSize) || null, mime: clampStr(req.body.mime, 100) || null,
+      clientId,
+    });
+    if (fileUrl) {
+      data.uploadClaim(fileUrl.split('/').pop(), { chatId, ownerId: req.user.id }).catch(() => {});
+    }
+    const msg = await messageOut(row);
+    for (const uid of await memberIds(chatId)) {
+      emitTo([uid], { type: 'message', chatId, message: msg });
+      if (uid !== req.user.id) notifyUser(uid, chatId, msg, chat).catch(() => {});
+    }
+    res.json({ message: msg });
+  } catch (e) { next(e); }
+});
+
+app.post('/api/chats/:id/read', requireAuth, async (req, res, next) => {
+  try {
+    const chatId = req.params.id;
+    if (!(await isMember(chatId, req.user.id))) return res.status(403).json({ error: 'مش عضو' });
+    await data.markRead(chatId, req.user.id);
+    res.json({ ok: true });
+  } catch (e) { next(e); }
+});
+
+async function notifyUser(uid, chatId, msg, chat) {
+  const members = await data.chatMembers(chatId);
+  const m = members.find((x) => x.user_id === uid);
+  if (m && (m.muted || m.notify_tone === 'none')) return;
+  const chatView = await chatForUser(chatId, uid);
+  emitTo([uid], { type: 'notify', chat: chatView, message: msg });
+  if (online.has(uid)) return;
+  await data.notify(uid, {
+    type: 'message',
+    conversationId: chatId,
+    messageId: msg.id,
+    title: chat.type === 'group' ? (chat.title || 'جروب') : msg.sender.name,
+  });
+}
+
+/* ---------------- websocket ---------------- */
+const server = http.createServer(app);
+const wss = new WebSocketServer({ server, path: '/ws' });
+const online = new Map();
+
+wss.on('connection', async (ws, req) => {
+  const url = new URL(req.url, 'http://x');
+  const token = url.searchParams.get('token') || (req.headers.cookie || '').match(/sid=([^;]+)/)?.[1];
+  let user = null;
+  if (token) {
+    const s = await data.sessionByToken(sha(decodeURIComponent(token)));
+    if (s) user = await data.profileState(s.user_id);
+  }
+  if (!user) { ws.close(4001, 'auth'); return; }
+  ws.userId = user.id;
+  if (!online.has(user.id)) online.set(user.id, new Set());
+  online.get(user.id).add(ws);
+  emitTo([user.id], { type: 'hello', userId: user.id });
+  ws.on('close', () => {
+    const set = online.get(user.id);
+    if (set) { set.delete(ws); if (!set.size) online.delete(user.id); }
+  });
+  ws.on('message', (raw) => {
+    let m = null;
+    try { m = JSON.parse(String(raw)); } catch (e) { return; }
+    if (m && m.type === 'ping') { try { ws.send(JSON.stringify({ type: 'pong' })); } catch (e) {} }
+  });
+});
+
+function emitTo(userIds, obj) {
+  const text = JSON.stringify(obj);
+  for (const id of userIds) {
+    const set = online.get(id);
+    if (!set) continue;
+    for (const ws of set) { try { ws.send(text); } catch (e) {} }
+  }
+}
+
+/* ---------------- realtime relay ----------------
+ * One server-side subscription to the shared database, pushed down the sockets
+ * this server already holds. A message written by the app therefore appears on
+ * the site without the browser asking for anything.
+ */
+const RT_URL = `${process.env.SUPABASE_URL.replace(/^http/, 'ws')}/realtime/v1/websocket?apikey=${process.env.SUPABASE_SERVICE_ROLE_KEY}&vsn=1.0.0`;
+let rtRef = 1;
+let rtSocket = null;
+const seenMessages = new Set();
+const memberCache = new Map();
+async function membersCached(chatId) {
+  const hit = memberCache.get(chatId);
+  if (hit && Date.now() - hit.t < 30000) return hit.ids;
+  const ids = await data.memberIds(chatId);
+  memberCache.set(chatId, { ids, t: Date.now() });
+  return ids;
+}
+
+function startRealtime() {
+  if (!process.env.SUPABASE_URL) return;
+  rtSocket = new WebSocket(RT_URL);
+  rtSocket.on('open', () => {
+    rtSocket.send(JSON.stringify({
+      topic: 'realtime:lamma',
+      event: 'phx_join',
+      payload: { config: { postgres_changes: [{ event: 'INSERT', schema: 'public', table: 'messages' }] } },
+      ref: String(rtRef++),
+    }));
+    setInterval(() => {
+      if (rtSocket && rtSocket.readyState === 1) {
+        rtSocket.send(JSON.stringify({ topic: 'phoenix', event: 'heartbeat', payload: {}, ref: String(rtRef++) }));
+      }
+    }, 25000).unref?.();
+  });
+  rtSocket.on('message', async (raw) => {
+    let env = null;
+    try { env = JSON.parse(String(raw)); } catch (e) { return; }
+    if (!env || env.event !== 'postgres_changes') return;
+    const rec = env.payload?.data?.record || env.payload?.record;
+    if (!rec || !rec.id) return;
+    if (seenMessages.has(rec.id)) return;
+    seenMessages.add(rec.id);
+    if (seenMessages.size > 2000) seenMessages.clear();
+    try {
+      // build the message from the change itself: no extra read before the push
+      const row = {
+        id: rec.id, chat_id: rec.conversation_id, sender_id: rec.sender_id,
+        body: rec.body, type: rec.kind, file_url: rec.media_path, reply_to: rec.reply_to,
+        deleted: !!rec.deleted, forwarded: !!rec.forwarded,
+        created_at: Date.parse(rec.created_at), edited_at: rec.edited_at ? Date.parse(rec.edited_at) : null,
+      };
+      const msg = await messageOut(row);
+      for (const uid of await membersCached(row.chat_id)) {
+        emitTo([uid], { type: 'message', chatId: row.chat_id, message: msg });
+      }
+    } catch (e) { /* a relay miss must never take the server down */ }
+  });
+  rtSocket.on('close', () => setTimeout(startRealtime, 3000));
+  rtSocket.on('error', () => { try { rtSocket.close(); } catch (e) {} });
+}
+
+/* ---------------- boot ---------------- */
+app.use(express.static(path.join(ROOT, 'public')));
+
+app.use((req, res) => res.status(501).json({ error: 'الشاشة دي لسه ما اتحولتش على قاعدة البيانات المشتركة', notConverted: true, path: req.path }));
+app.use((err, req, res, next) => {
+  console.error('[site]', err.message);
+  res.status(500).json({ error: 'حصل خطأ، جرب تاني' });
+});
+
+(async () => {
+  await loadSettings();
+  await data.seedSettings(DEFAULT_SETTINGS);
+  await loadSettings();
+  server.listen(PORT, () => {
+    console.log('site up on', PORT, 'settings', Object.keys(SETTINGS).length);
+    startRealtime();
+  });
+})().catch((e) => { console.error('boot failed', e.message); process.exit(1); });
