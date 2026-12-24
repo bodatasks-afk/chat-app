@@ -86,14 +86,23 @@ site's own `CREATE TABLE` bootstrap — Supabase migrations do that job now.
   strings and come back as the same strings.
 - **admin log** — target and detail go into `target_id` and `details`.
 
-## One deliberate difference
+## One deliberate difference: admin "delete user"
 
-The site's admin "delete user" hard-deletes that person's messages and
-memberships. This layer does not: it marks the profile deleted and suspended,
-clears the person's own rows (votes, reactions, sessions, devices, push, blocks,
-folders, stories, scheduled sends) and leaves messages and memberships, so the
-other people in those chats do not lose their history. **This needs the owner's
-word before the site goes live on it.**
+This is a change from the old behaviour, decided before go-live, not an
+oversight.
+
+What the site does today: the admin delete-user button hard-deletes the person's
+messages and their chat memberships.
+
+What this layer does instead: it marks the profile deleted and suspended, clears
+the person's own rows (votes, reactions, sessions, devices, push subscriptions,
+blocks, folders, stories, scheduled sends), and leaves their messages and
+memberships alone.
+
+Why: the owner's standing instruction is that nothing is deleted without his
+explicit permission, and the other people in those chats must not lose their
+history because one account was removed. Messages stay readable, the profile
+shows as deleted, and the account cannot sign in again.
 
 ## What has to happen before this branch is merged
 
@@ -112,3 +121,24 @@ word before the site goes live on it.**
   transaction that was rolled back: inserts, conflict targets, foreign keys and
   check constraints all accepted, and no row was left behind.
 - Not yet verified: the PostgREST round trip itself, which needs the service key.
+
+## Go-live note: what changes for the site
+
+Short, plain list for the owner when this goes live. Nothing here is a surprise
+found later.
+
+1. **Everyone signs in once more.** The site's own session cookies are not carried
+   over. Same username and password as before, through Supabase Auth.
+2. **Admin "delete user" no longer deletes messages.** The account is marked
+   deleted and suspended and its own rows are cleared; its messages and chat
+   memberships stay so other people keep their history. This is a deliberate
+   change from the old behaviour, per the owner's rule that nothing is deleted
+   without his explicit permission.
+3. **The site and the app become one store.** A message sent on the site appears
+   in the app, and a message sent in the app appears on the site.
+4. **A story whose file URL has no extension shows as an image**, because the
+   stories table has no media-type column and the type is read from the URL.
+5. **Chat polls keep their options on the poll row.** The app's own poll tables are
+   for feed posts, so chat polls are readable but the app has no poll screen yet.
+6. **Old game states are history only.** A game in progress when the move happens
+   cannot be resumed; finished games keep their record.
