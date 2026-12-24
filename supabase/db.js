@@ -78,6 +78,7 @@ async function userById(id) {
     role: p.role === 'administrator' || p.role === 'super_administrator' ? 'admin'
       : p.role === 'moderator' ? 'moderator' : 'user',
     banned: !!p.is_banned,
+    hide_last_seen: !!p.hide_last_seen,
     status: p.last_seen_at ? 'online' : 'offline',
     created_at: Date.parse(p.created_at),
     last_seen: p.last_seen_at ? Date.parse(p.last_seen_at) : null,
@@ -893,7 +894,7 @@ async function setPassword(id, password) {
 }
 
 async function profileState(id) {
-  return one(await rest(`profiles?select=id,username,full_name,avatar_url,bio,role,is_banned,is_suspended,deleted_at,last_seen_at,moderation_reason,web_pin_hash,web_lock_enabled,web_webauthn_id,web_perms,web_contact_email&id=eq.${id}`));
+  return one(await rest(`profiles?select=id,username,full_name,avatar_url,bio,role,is_banned,is_suspended,deleted_at,last_seen_at,hide_last_seen,moderation_reason,web_pin_hash,web_lock_enabled,web_webauthn_id,web_perms,web_contact_email&id=eq.${id}`));
 }
 
 async function updateProfile(id, patch) {

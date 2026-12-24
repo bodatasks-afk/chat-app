@@ -75,8 +75,8 @@ function userPublic(u) {
     avatar: u.avatar,
     role: u.role,
     bio: u.bio || '',
-    status: u.status || 'online',
-    lastSeen: u.last_seen || 0,
+    status: isOnline(u.id) ? 'online' : 'offline',
+    lastSeen: u.hide_last_seen ? 0 : (u.last_seen || 0),
   };
 }
 
@@ -519,6 +519,96 @@ async function notifyUser(uid, chatId, msg, chat) {
   });
 }
 
+
+/* ---------------- presence bridge ----------------
+ * The app keeps its online list on the Supabase realtime channel
+ * `presence:global`. The site joins the same channel so each surface can see
+ * who is on the other, instead of two separate online lists.
+ */
+const appOnline = new Set();
+let presenceSocket = null;
+const webPresence = new Map(); // userId -> socket announcing that user
+
+function presenceUrl() {
+  return `${process.env.SUPABASE_URL.replace(/^http/, 'ws')}/realtime/v1/websocket?apikey=${process.env.SUPABASE_SERVICE_ROLE_KEY}&vsn=1.0.0`;
+}
+
+function startPresenceReader() {
+  if (!process.env.SUPABASE_URL) return;
+  presenceSocket = new WebSocket(presenceUrl());
+  let ref = 1;
+  presenceSocket.on('open', () => {
+    presenceSocket.send(JSON.stringify({
+      topic: 'realtime:presence:global',
+      event: 'phx_join',
+      payload: { config: { presence: { key: 'site-reader' } } },
+      ref: String(ref++),
+    }));
+    setInterval(() => {
+      if (presenceSocket && presenceSocket.readyState === 1) {
+        presenceSocket.send(JSON.stringify({ topic: 'phoenix', event: 'heartbeat', payload: {}, ref: String(ref++) }));
+      }
+    }, 25000).unref?.();
+  });
+  presenceSocket.on('message', (raw) => {
+    let env = null;
+    try { env = JSON.parse(String(raw)); } catch (e) { return; }
+    if (env.event === 'presence_state' && env.payload) {
+      appOnline.clear();
+      for (const key of Object.keys(env.payload)) if (key !== 'site-reader') appOnline.add(key);
+    } else if (env.event === 'presence_diff' && env.payload) {
+      for (const key of Object.keys(env.payload.joins || {})) if (key !== 'site-reader') appOnline.add(key);
+      for (const key of Object.keys(env.payload.leaves || {})) appOnline.delete(key);
+    }
+  });
+  presenceSocket.on('close', () => setTimeout(startPresenceReader, 5000));
+  presenceSocket.on('error', () => { try { presenceSocket.close(); } catch (e) {} });
+}
+
+/** Announce one web user on the app's channel while their socket is open. */
+function trackWebUser(userId) {
+  if (!process.env.SUPABASE_URL) return;
+  if (webPresence.has(userId)) return;
+  if (webPresence.size >= 50) return; // a cap, so one server cannot open hundreds of sockets
+  const ws = new WebSocket(presenceUrl());
+  let ref = 1;
+  ws.on('open', () => {
+    ws.send(JSON.stringify({
+      topic: 'realtime:presence:global',
+      event: 'phx_join',
+      payload: { config: { presence: { key: userId } } },
+      ref: String(ref++),
+    }));
+  });
+  ws.on('message', (raw) => {
+    let env = null;
+    try { env = JSON.parse(String(raw)); } catch (e) { return; }
+    if (env.event === 'phx_reply' && env.payload && env.payload.status === 'ok' && !ws.tracked) {
+      ws.tracked = true;
+      ws.send(JSON.stringify({
+        topic: 'realtime:presence:global',
+        event: 'presence',
+        payload: { type: 'presence', event: 'track', payload: { uid: userId } },
+        ref: String(ref++),
+      }));
+    }
+  });
+  ws.on('error', () => { try { ws.close(); } catch (e) {} });
+  ws.on('close', () => { webPresence.delete(userId); });
+  webPresence.set(userId, ws);
+}
+
+function untrackWebUser(userId) {
+  const ws = webPresence.get(userId);
+  if (!ws) return;
+  webPresence.delete(userId);
+  try { ws.close(); } catch (e) {}
+}
+
+function isOnline(userId) {
+  return online.has(userId) || appOnline.has(userId);
+}
+
 /* ---------------- websocket ---------------- */
 const server = http.createServer(app);
 const wss = new WebSocketServer({ server, path: '/ws' });
@@ -536,10 +626,11 @@ wss.on('connection', async (ws, req) => {
   ws.userId = user.id;
   if (!online.has(user.id)) online.set(user.id, new Set());
   online.get(user.id).add(ws);
+  trackWebUser(user.id);
   emitTo([user.id], { type: 'hello', userId: user.id });
   ws.on('close', () => {
     const set = online.get(user.id);
-    if (set) { set.delete(ws); if (!set.size) online.delete(user.id); }
+    if (set) { set.delete(ws); if (!set.size) { online.delete(user.id); untrackWebUser(user.id); } }
   });
   ws.on('message', (raw) => {
     let m = null;
@@ -857,7 +948,8 @@ app.post('/api/reports', requireAuth, async (req, res, next) => {
 app.get('/api/admin/stats', requireAuth, requireAdmin, async (req, res, next) => {
   try {
     const stats = await data.adminStats();
-    res.json({ ...stats, reports: stats.reports });
+    const everyone = new Set([...online.keys(), ...appOnline]);
+    res.json({ ...stats, online: everyone.size, reports: stats.reports });
   } catch (e) { next(e); }
 });
 
@@ -1728,6 +1820,7 @@ app.use((err, req, res, next) => {
   server.listen(PORT, () => {
     console.log('site up on', PORT, 'settings', Object.keys(SETTINGS).length);
     startRealtime();
+    startPresenceReader();
     setInterval(dispatchScheduled, 20000);
   });
 })().catch((e) => { console.error('boot failed', e.message); process.exit(1); });
