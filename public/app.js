@@ -420,11 +420,11 @@
   /* ---------- المحادثة ---------- */
   function openChat(id, silent) {
     var mobile = window.innerWidth < 720;
-    if (mobile && !silent && (!S.chat || S.chat.id !== Number(id))) {
+    if (mobile && !silent && (!S.chat || S.chat.id != String(id))) {
       navPush('chat', function () { $('#app').classList.remove('has-conv'); });
     }
     return api('/api/chats/' + id + '/messages').then(function (r) {
-      S.chat = S.chats.find(function (c) { return c.id === Number(id); }) || null;
+      S.chat = S.chats.find(function (c) { return c.id == String(id); }) || null;
       setTimeout(function () { if (typeof flushPendingFiles === 'function') flushPendingFiles(); }, 400);
       if (typeof loadChatGames === 'function') setTimeout(function () { loadChatGames(id); }, 500);
       if (!S.chat) {
@@ -451,7 +451,7 @@
       if (S.chat && S.chat.type === 'direct' && S.chat.other) {
         api('/api/users/' + S.chat.other.id).then(function (r) { S.chatBlocked = r.blocked; }).catch(function () {});
       }
-      var c = S.chats.find(function (x) { return x.id === Number(id); });
+      var c = S.chats.find(function (x) { return x.id == String(id); });
       if (c) { c.unread = 0; renderChats(); }
       setTimeout(function () { scrollBottom(); }, 30);
     }).catch(function (e) { if (!silent) toast(e.message); });
@@ -538,7 +538,7 @@
   };
   function loadChatGames(chatId) {
     S.games = S.games || {};
-    var ids = (S.messages || []).filter(function (m) { return m.type === 'game'; }).map(function (m) { return Number(m.body); }).filter(Boolean);
+    var ids = (S.messages || []).filter(function (m) { return m.type === 'game'; }).map(function (m) { return String(m.body); }).filter(Boolean);
     ids.forEach(function (gid) {
       if (S.games[gid]) return;
       api('/api/games/' + gid).then(function (r) { S.games[gid] = r.game; renderMessages(); }).catch(function () {});
@@ -557,7 +557,7 @@
   }
 
   function gameCardHTML(m) {
-    var g = gameState(Number(m.body));
+    var g = gameState(String(m.body));
     var kind = g ? g.kind : 'xo';
     var st = (g && g.state) || {};
     var sub = T('اضغط للعب', 'Tap to play');
@@ -1478,7 +1478,7 @@
     };
     $('#nc-list').onclick = function (e) {
       var row = e.target.closest('.pick'); if (!row) return;
-      var id = Number(row.getAttribute('data-user'));
+      var id = String(row.getAttribute('data-user'));
       if (groupMode) {
         var i = S.picking.indexOf(id);
         if (i > -1) S.picking.splice(i, 1); else S.picking.push(id);
@@ -1512,7 +1512,7 @@
     });
     $('#am-list').onclick = function (e) {
       var row = e.target.closest('.pick'); if (!row) return;
-      var id = Number(row.getAttribute('data-user'));
+      var id = String(row.getAttribute('data-user'));
       var i = picked.indexOf(id);
       if (i > -1) picked.splice(i, 1); else picked.push(id);
       row.classList.toggle('is-on');
@@ -1572,7 +1572,7 @@
       }).join(''));
       $$('#sheet-panel [data-fwd]').forEach(function (b) {
         b.onclick = function () {
-          api('/api/messages/' + m.id + '/forward', { body: { chatIds: [Number(b.getAttribute('data-fwd'))] } })
+          api('/api/messages/' + m.id + '/forward', { body: { chatIds: [String(b.getAttribute('data-fwd'))] } })
             .then(function (r) { closeSheet(); toast('اتحوّلت لـ ' + r.forwarded + ' محادثة'); loadChats(); })
             .catch(function (e) { toast(e.message); });
         };
@@ -2293,7 +2293,7 @@
       if (v === 'all') { S.activeFolder = null; S.showArchived = false; }
       else if (v === 'archived') { S.activeFolder = null; S.showArchived = true; }
       else if (v === 'new') { foldersSheet(); return; }
-      else { S.activeFolder = Number(v); S.showArchived = false; }
+      else { S.activeFolder = String(v); S.showArchived = false; }
       renderChats();
     };
     $('#btn-new').onclick = newChatSheet;
@@ -2373,7 +2373,7 @@
 
     $('#messages').onclick = function (e) {
       var rq = e.target.closest('[data-reply]');
-      if (rq) { e.stopPropagation(); jumpToMessage(Number(rq.getAttribute('data-reply'))); return; }
+      if (rq) { e.stopPropagation(); jumpToMessage(String(rq.getAttribute('data-reply'))); return; }
       var react = e.target.closest('[data-react]');
       if (react) {
         var parts = react.getAttribute('data-react').split(':');
@@ -2381,7 +2381,7 @@
         return;
       }
       var gcard = e.target.closest('[data-game]');
-      if (gcard) { openGame(Number(gcard.getAttribute('data-game'))); return; }
+      if (gcard) { openGame(String(gcard.getAttribute('data-game'))); return; }
       var vote = e.target.closest('[data-vote]');
       if (vote) {
         var vp = vote.getAttribute('data-vote').split(':');
@@ -2389,7 +2389,7 @@
         return;
       }
       var menu = e.target.closest('[data-menu]');
-      if (menu) return messageMenu(Number(menu.getAttribute('data-menu')));
+      if (menu) return messageMenu(String(menu.getAttribute('data-menu')));
       var img = e.target.closest('img[data-full]');
       if (img) return openModal('<img src="' + esc(img.getAttribute('data-full')) + '" style="width:100%;border-radius:14px">');
       var bubble = e.target.closest('.msg');
@@ -2404,7 +2404,7 @@
       var bubble = e.target.closest('[data-msg]');
       if (!bubble) return;
       e.preventDefault();
-      messageMenu(Number(bubble.getAttribute('data-msg')));
+      messageMenu(String(bubble.getAttribute('data-msg')));
     });
     $('#reply-cancel').onclick = function () { S.reply = null; renderReplyBar(); };
 
@@ -2464,7 +2464,7 @@
       var u = e.target.closest('[data-go-user]');
       var c = e.target.closest('[data-go-chat]');
       if (u) {
-        api('/api/chats', { body: { type: 'direct', memberIds: [Number(u.getAttribute('data-go-user'))] } }).then(function (r) {
+        api('/api/chats', { body: { type: 'direct', memberIds: [String(u.getAttribute('data-go-user'))] } }).then(function (r) {
           closeModal(); loadChats().then(function () { openChat(r.chat.id); });
         });
       } else if (c) {
@@ -2631,13 +2631,13 @@
     $$('#sheet-panel [data-promote]').forEach(function (b) {
       b.onclick = function () {
         var cur = b.getAttribute('data-cur');
-        api('/api/chats/' + S.chat.id + '/role', { body: { userId: Number(b.getAttribute('data-promote')), role: cur === 'admin' ? 'member' : 'admin' } })
+        api('/api/chats/' + S.chat.id + '/role', { body: { userId: String(b.getAttribute('data-promote')), role: cur === 'admin' ? 'member' : 'admin' } })
           .then(function (r) { S.chat = r.chat; updateChat(r.chat); closeSheet(); membersSheet(); });
       };
     });
     $$('#sheet-panel [data-kick]').forEach(function (b) {
       b.onclick = function () {
-        api('/api/chats/' + S.chat.id + '/kick', { body: { userId: Number(b.getAttribute('data-kick')) } })
+        api('/api/chats/' + S.chat.id + '/kick', { body: { userId: String(b.getAttribute('data-kick')) } })
           .then(function () { closeSheet(); toast('اتشال من الجروب'); loadChats(); });
       };
     });
@@ -2661,7 +2661,7 @@
     }).join('');
     $('#fd-list').onclick = function (e) {
       var row = e.target.closest('.pick'); if (!row) return;
-      var id = Number(row.getAttribute('data-c'));
+      var id = String(row.getAttribute('data-c'));
       var i = picked.indexOf(id);
       if (i > -1) picked.splice(i, 1); else picked.push(id);
       row.classList.toggle('is-on');
@@ -2898,7 +2898,7 @@
     $('#story-add').onclick = pickStory;
     el.onclick = function (e) {
       var s2 = e.target.closest('[data-story]');
-      if (s2) openStory(Number(s2.getAttribute('data-story')));
+      if (s2) openStory(String(s2.getAttribute('data-story')));
     };
     applyLang();
   }
@@ -3097,7 +3097,7 @@
       var arrow = el.querySelector('.msg__swipe');
       if (arrow) setTimeout(function () { arrow.remove(); }, 150);
       if (Math.abs(dx) > 55) {
-        var id = Number(el.getAttribute('data-msg'));
+        var id = String(el.getAttribute('data-msg'));
         var m = S.messages.find(function (x) { return x.id === id; });
         if (m && m.type !== 'deleted') {
           S.reply = m;
