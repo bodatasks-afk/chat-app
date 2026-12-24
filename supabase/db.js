@@ -137,7 +137,10 @@ async function chatsFor(userId) {
   if (!mine || !mine.length) return [];
   const ids = mine.map((m) => m.conversation_id).join(',');
   const convs = await rest(`conversations?select=*&id=in.(${ids})&order=last_message_at.desc`);
-  return (convs || []).map((c) => {
+  // Public channels are channels now (the app's model, shown in the channels
+  // sheet); their old conversation rows stay in the database but no longer
+  // belong in the chat list, or every channel would appear twice.
+  return (convs || []).filter((c) => !c.web_is_public).map((c) => {
     const m = mine.find((x) => x.conversation_id === c.id) || {};
     return {
       id: c.id,
