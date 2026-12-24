@@ -1718,13 +1718,13 @@ function xoWinner(board) {
 }
 function newGameState(kind, userId, name) {
   if (kind === 'xo') {
-    return { board: new Array(9).fill(null), players: [{ id: userId, name, symbol: 'X' }], turn: null, status: 'waiting', winner: null, line: null };
+    return { board: new Array(9).fill(null), players: [{ id: userId, name, symbol: 'X' }], turn: null, status: 'waiting', winner: null, line: null, invitedBy: userId, invitedAt: nowMs() };
   }
   return {
     letter: GAME_LETTERS[Math.floor(Math.random() * GAME_LETTERS.length)],
     categories: GAME_CATS.slice(), round: 1, maxRounds: 3, endsAt: 0, reviewEndsAt: 0, reviews: {},
     answers: {}, scores: { [userId]: 0 }, players: [{ id: userId, name }],
-    status: 'waiting', lastRound: null,
+    status: 'waiting', lastRound: null, invitedBy: userId, invitedAt: nowMs(),
   };
 }
 function scoreRound(state) {
@@ -1831,6 +1831,13 @@ app.get('/api/games/:id', requireAuth, async (req, res, next) => {
 app.post('/api/games/:id/join', requireAuth, async (req, res, next) => {
   try {
     const g = await data.gameById(req.params.id);
+    if (g && (g.state || {}).status === 'waiting') {
+      if (!(await isMember(g.chatId, req.user.id))) return res.status(403).json({ error: 'مش عضو' });
+      await data.gameAccept(g.id, req.user.id);
+      const fresh = await data.gameById(g.id);
+      await emitGame(fresh);
+      return res.json({ game: fresh });
+    }
     if (!g) return res.status(404).json({ error: 'اللعبة مش موجودة' });
     if (!(await isMember(g.chatId, req.user.id))) return res.status(403).json({ error: 'مش عضو' });
     const st = g.state;
