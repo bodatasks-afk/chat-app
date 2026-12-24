@@ -1139,6 +1139,11 @@
     if (m.type === 'hello') { S.online = m.online || []; updateStatusLine(); }
     else if (m.type === 'presence') { S.online = m.online || []; updateStatusLine(); }
     else if (m.type === 'message') {
+      // The message reached this browser, so the recipient has it: that is the
+      // delivered receipt, written here and not by the sender's side.
+      if (m.message.sender.id !== S.me.id) {
+        api('/api/chats/' + m.chatId + '/delivered', { body: {} }).catch(function () {});
+      }
       if (S.chat && S.chat.id === m.chatId) {
         appendMessage(m.message);
         if (document.hidden || m.message.sender.id !== S.me.id) {

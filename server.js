@@ -1582,6 +1582,27 @@ app.post('/api/push/test', requireAuth, async (req, res, next) => {
   } catch (e) { next(e); }
 });
 
+/* Delivered receipts. Two callers: an open page after it received a message,
+   and the service worker after a push, which is the case where the tab is
+   closed. Both are the recipient proving itself with its own session. */
+app.post('/api/chats/:id/delivered', requireAuth, async (req, res, next) => {
+  try {
+    const chatId = req.params.id;
+    if (!(await isMember(chatId, req.user.id))) return res.status(403).json({ error: 'مش عضو في المحادثة' });
+    await data.markMessagesDelivered(chatId, req.user.id);
+    res.json({ ok: true });
+  } catch (e) { next(e); }
+});
+
+app.post('/api/push/ack', requireAuth, async (req, res, next) => {
+  try {
+    const id = String(req.body.messageId || '');
+    if (!/^[0-9a-f-]{36}$/i.test(id)) return res.status(400).json({ error: 'message id مطلوب' });
+    await data.ackMessageDelivered(id, req.user.id);
+    res.json({ ok: true });
+  } catch (e) { next(e); }
+});
+
 app.get('/api/admin/log', requireAuth, requireAdmin, async (req, res, next) => {
   try {
     res.json({ log: await data.adminLogList(200) });

@@ -237,6 +237,24 @@ async function markMessagesRead(chatId, userId) {
   });
 }
 
+/* Delivery is the same fact as reading, one step earlier: the message reached
+ * this person's device. The app writes it from the push handler with no UI
+ * open; the site writes it from its own socket and from the service worker's
+ * push, through these two functions. */
+async function markMessagesDelivered(chatId, userId) {
+  await rest('rpc/site_mark_delivered', {
+    method: 'POST',
+    body: { p_cid: chatId, p_uid: userId },
+  });
+}
+
+async function ackMessageDelivered(messageId, userId) {
+  await rest('rpc/site_ack_delivered', {
+    method: 'POST',
+    body: { p_message: messageId, p_uid: userId },
+  });
+}
+
 // ---------------------------------------------------------------- reminders ---
 // The app's reminder row: the user, the message, the chat, a preview, and when.
 async function reminderCreate({ userId, messageId, chatId, preview, remindAt }) {
@@ -1324,6 +1342,8 @@ module.exports = {
   channelPosts,
   channelAddPost,
   markMessagesRead,
+  markMessagesDelivered,
+  ackMessageDelivered,
   reactionsFor,
   setReaction,
   clearReaction,

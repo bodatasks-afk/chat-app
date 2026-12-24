@@ -43,6 +43,16 @@ self.addEventListener('push', function (e) {
   var data = {};
   try { data = e.data ? e.data.json() : {}; } catch (err) { data = { title: 'محادثات', body: e.data ? e.data.text() : '' }; }
   var title = data.title || 'محادثات';
+  // This push is the message arriving on this device: tell the server, so the
+  // sender sees the delivered tick even with the tab closed.
+  if (data.msgId) {
+    e.waitUntil(fetch('/api/push/ack', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'include',
+      body: JSON.stringify({ messageId: data.msgId })
+    }).catch(function () { }));
+  }
   e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(function (list) {
     // Tell any open tab, so the chat list and the open conversation refresh
     // without waiting for the next poll.
