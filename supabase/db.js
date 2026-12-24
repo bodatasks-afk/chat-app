@@ -245,6 +245,627 @@ async function markNotificationsRead(userId) {
   });
 }
 
+// ---------------------------------------------------------------- uploads ---
+// One row per stored file, keyed by the file name the site already uses in URLs.
+// The bytes stay on Cloudinary; this table only records who owns what.
+
+function shapeUpload(r) {
+  if (!r) return null;
+  return {
+    name: r.name,
+    owner_id: r.user_id,
+    chat_id: r.chat_id,
+    public_id: r.public_id,
+    resource_type: r.resource_type,
+    created_at: Date.parse(r.created_at),
+  };
+}
+
+async function uploadAdd({ name, ownerId = null, chatId = null, publicId = null, resourceType = null, mime = null, size = null, url = null }) {
+  await rest('web_uploads?on_conflict=id', {
+    method: 'POST',
+    body: [{
+      id: name, name, user_id: ownerId, chat_id: chatId, public_id: publicId,
+      resource_type: resourceType, mime, size_bytes: size, url, forgotten: false,
+    }],
+    prefer: 'resolution=merge-duplicates,return=minimal',
+  });
+}
+
+async function uploadByName(name) {
+  return shapeUpload(one(await rest(`web_uploads?select=*&name=eq.${encodeURIComponent(name)}&forgotten=is.false&limit=1`)));
+}
+
+/** The site's COALESCE(owner_id, ?): keep the first owner, attach the chat. */
+async function uploadClaim(name, { chatId, ownerId }) {
+  const row = one(await rest(`web_uploads?select=user_id&name=eq.${encodeURIComponent(name)}&limit=1`));
+  const patch = { chat_id: chatId };
+  if (row && !row.user_id && ownerId) patch.user_id = ownerId;
+  await rest(`web_uploads?name=eq.${encodeURIComponent(name)}`, {
+    method: 'PATCH', body: patch, prefer: 'return=minimal',
+  });
+}
+
+/** A failed upload is marked, never deleted. */
+async function uploadForget(name) {
+  await rest(`web_uploads?name=eq.${encodeURIComponent(name)}`, {
+    method: 'PATCH', body: { forgotten: true }, prefer: 'return=minimal',
+  });
+}
+
+async function uploadNames() {
+  const rows = await rest('web_uploads?select=name&forgotten=is.false&order=created_at.desc');
+  return (rows || []).map((r) => r.name);
+}
+
+// ----------------------------------------------------------------- blocks ---
+
+async function isBlocked(blockerId, blockedId) {
+  const rows = await rest(`blocks?select=blocker_id&blocker_id=eq.${blockerId}&blocked_id=eq.${blockedId}&limit=1`);
+  return Array.isArray(rows) && rows.length > 0;
+}
+
+async function blockedIds(userId) {
+  const rows = await rest(`blocks?select=blocked_id&blocker_id=eq.${userId}`);
+  return (rows || []).map((r) => r.blocked_id);
+}
+
+async function blockedUsers(userId) {
+  const rows = await rest(`blocks?select=blocked_id,created_at,blocked:profiles!blocks_blocked_id_fkey(*)&blocker_id=eq.${userId}`);
+  return (rows || []).map((r) => {
+    const p = r.blocked || {};
+    return {
+      id: p.id, username: p.username, name: p.full_name, avatar: p.avatar_url,
+      bio: p.bio, role: p.role, banned: !!p.is_banned,
+      created_at: Date.parse(p.created_at),
+      last_seen: p.last_seen_at ? Date.parse(p.last_seen_at) : null,
+      blocked_at: Date.parse(r.created_at),
+    };
+  });
+}
+
+async function blockUser(blockerId, blockedId) {
+  await rest('blocks?on_conflict=blocker_id,blocked_id', {
+    method: 'POST',
+    body: [{ blocker_id: blockerId, blocked_id: blockedId }],
+    prefer: 'resolution=ignore-duplicates,return=minimal',
+  });
+}
+
+/** Unblocking is the user's own action, so the row goes: a block only exists
+ *  while it is in force, and a flag would keep the app filtering the person. */
+async function unblockUser(blockerId, blockedId) {
+  await rest(`blocks?blocker_id=eq.${blockerId}&blocked_id=eq.${blockedId}`, {
+    method: 'DELETE', prefer: 'return=minimal',
+  });
+}
+
+// ---------------------------------------------------------------- stories ---
+
+const VIDEO_RE = /\.(mp4|webm|mov|m4v|ogv)(\?|$)/i;
+
+function shapeStory(r) {
+  const p = r.profiles || {};
+  return {
+    id: r.id,
+    user_id: r.author_id,
+    media_url: r.media_path,
+    media_type: VIDEO_RE.test(r.media_path || '') ? 'video' : 'image',
+    caption: r.text_body || '',
+    created_at: Date.parse(r.created_at),
+    expires_at: Date.parse(r.expires_at),
+    name: p.full_name ?? null,
+    avatar: p.avatar_url ?? null,
+  };
+}
+
+async function storyCreate({ userId, mediaUrl, caption = '', expiresAt }) {
+  const rows = await rest('stories', {
+    method: 'POST',
+    body: [{
+      author_id: userId,
+      media_path: mediaUrl,
+      text_body: String(caption || '').slice(0, 500),
+      expires_at: new Date(expiresAt).toISOString(),
+    }],
+    prefer: 'return=representation',
+  });
+  return shapeStory(one(rows));
+}
+
+/** The site's feed: live stories from people the viewer has not blocked, with a
+ *  seen flag. */
+async function storiesActive(viewerId) {
+  const rows = await rest(`stories?select=*,profiles(full_name,avatar_url)&is_hidden=is.false&expires_at=gt.${new Date().toISOString()}&order=created_at.desc`);
+  const blocked = new Set(await blockedIds(viewerId));
+  const list = (rows || []).filter((r) => !blocked.has(r.author_id)).map(shapeStory);
+  if (!list.length) return list;
+  const seen = await rest(`story_views?select=story_id&viewer_id=eq.${viewerId}&story_id=in.(${list.map((s) => s.id).join(',')})`);
+  const set = new Set((seen || []).map((r) => r.story_id));
+  return list.map((s) => ({ ...s, seen: set.has(s.id) }));
+}
+
+async function storyById(id) {
+  const r = one(await rest(`stories?select=*,profiles(full_name,avatar_url)&id=eq.${id}`));
+  return r ? shapeStory(r) : null;
+}
+
+async function storyView(storyId, userId) {
+  await rest('story_views?on_conflict=story_id,viewer_id', {
+    method: 'POST',
+    body: [{ story_id: storyId, viewer_id: userId }],
+    prefer: 'resolution=ignore-duplicates,return=minimal',
+  });
+}
+
+async function storyViewers(storyId) {
+  const rows = await rest(`story_views?select=viewer_id,viewed_at,profiles(full_name)&story_id=eq.${storyId}`);
+  return (rows || []).map((r) => ({ user_id: r.viewer_id, name: r.profiles?.full_name ?? null, created_at: Date.parse(r.viewed_at) }));
+}
+
+/** A story is hidden, never deleted: the row is the record that it existed. */
+async function storyHide(id) {
+  await rest(`stories?id=eq.${id}`, {
+    method: 'PATCH', body: { is_hidden: true }, prefer: 'return=minimal',
+  });
+}
+
+// ---------------------------------------------------------------- reports ---
+
+function shapeReport(r) {
+  return {
+    id: r.id,
+    reporter_id: r.reporter_id,
+    reporter_name: r.reporter?.full_name ?? null,
+    message_id: r.message_id ?? null,
+    target_user_id: r.user_id ?? null,
+    reason: r.reason,
+    status: r.status,
+    created_at: Date.parse(r.created_at),
+    resolved_at: r.resolved_at ? Date.parse(r.resolved_at) : null,
+  };
+}
+
+const REPORT_JOIN = '*,reporter:profiles!reports_reporter_id_fkey(full_name,username)';
+
+/** A report on a message is a report on its author; the message id is kept so
+ *  the admin panel can still show what was reported. */
+async function reportCreate({ reporterId, messageId = null, targetUserId = null, reason }) {
+  let target = targetUserId;
+  if (messageId && !target) {
+    const m = one(await rest(`messages?select=sender_id&id=eq.${messageId}`));
+    target = m ? m.sender_id : null;
+  }
+  if (!target && !messageId) throw new Error('report needs a message or a user');
+  const body = {
+    reporter_id: reporterId,
+    reason: String(reason || '').slice(0, 500),
+    status: 'open',
+  };
+  if (target) body.user_id = target;
+  if (messageId) body.message_id = messageId;
+  const rows = await rest('reports', { method: 'POST', body: [body], prefer: 'return=representation' });
+  return shapeReport(one(rows));
+}
+
+async function reportsList(limit = 100) {
+  const rows = await rest(`reports?select=${REPORT_JOIN}&order=created_at.desc&limit=${limit}`);
+  return (rows || []).map(shapeReport);
+}
+
+async function reportById(id) {
+  const r = one(await rest(`reports?select=${REPORT_JOIN}&id=eq.${id}`));
+  return r ? shapeReport(r) : null;
+}
+
+async function reportResolve(id, { status = 'resolved', by = null, note = null } = {}) {
+  await rest(`reports?id=eq.${id}`, {
+    method: 'PATCH',
+    body: {
+      status: status === 'open' ? 'open' : status === 'dismissed' ? 'dismissed' : 'resolved',
+      resolved_by: by,
+      resolved_at: new Date().toISOString(),
+      resolution_note: note,
+    },
+    prefer: 'return=minimal',
+  });
+}
+
+async function reportsOpenCount() {
+  const rows = await rest('reports?select=id&status=eq.open');
+  return (rows || []).length;
+}
+
+// ---------------------------------------------------------------- folders ---
+
+function shapeFolder(r) {
+  return {
+    id: r.id,
+    user_id: r.user_id,
+    name: r.name,
+    emoji: r.emoji || '',
+    chat_ids: JSON.stringify(r.chat_ids || []),
+    position: r.position,
+    created_at: Date.parse(r.created_at),
+  };
+}
+
+async function foldersFor(userId) {
+  const rows = await rest(`chat_folders?select=*&user_id=eq.${userId}&deleted_at=is.null&order=position.asc`);
+  return (rows || []).map(shapeFolder);
+}
+
+async function folderCreate({ userId, name, emoji = '', chatIds = [] }) {
+  const rows = await rest('chat_folders', {
+    method: 'POST',
+    body: [{ user_id: userId, name, emoji, chat_ids: chatIds }],
+    prefer: 'return=representation',
+  });
+  return shapeFolder(one(rows));
+}
+
+async function folderUpdate(id, userId, { name, emoji, chatIds }) {
+  const body = {};
+  if (name !== undefined) body.name = name;
+  if (emoji !== undefined) body.emoji = emoji;
+  if (chatIds !== undefined) body.chat_ids = chatIds;
+  const rows = await rest(`chat_folders?id=eq.${id}&user_id=eq.${userId}`, {
+    method: 'PATCH', body, prefer: 'return=representation',
+  });
+  const r = one(rows);
+  return r ? shapeFolder(r) : null;
+}
+
+/** A folder is the user's own list; removing it marks it, so nothing is lost. */
+async function folderDelete(id, userId) {
+  await rest(`chat_folders?id=eq.${id}&user_id=eq.${userId}`, {
+    method: 'PATCH', body: { deleted_at: new Date().toISOString() }, prefer: 'return=minimal',
+  });
+}
+
+// -------------------------------------------------------------- scheduled ---
+// The site's `scheduled` rows are messages written but not yet sent. They live in
+// `message_reminders` with web_scheduled = true; remind_at is required there, so
+// it mirrors send_at.
+
+function shapeScheduled(r) {
+  const c = r.conversations || {};
+  return {
+    id: r.id,
+    chat_id: r.conversation_id,
+    sender_id: r.user_id,
+    body: r.preview,
+    send_at: Date.parse(r.send_at),
+    sent: r.web_sent,
+    title: c.title ?? null,
+    type: c.is_group === undefined ? null : (c.is_group ? 'group' : 'direct'),
+  };
+}
+
+async function scheduledCreate({ chatId, senderId, body, sendAt }) {
+  const iso = new Date(sendAt).toISOString();
+  const rows = await rest('message_reminders', {
+    method: 'POST',
+    body: [{
+      user_id: senderId, conversation_id: chatId, remind_at: iso, send_at: iso,
+      preview: body, web_scheduled: true, web_sent: 0,
+    }],
+    prefer: 'return=representation',
+  });
+  return shapeScheduled(one(rows));
+}
+
+async function scheduledFor(userId) {
+  const rows = await rest(`message_reminders?select=*,conversations(title,is_group)&user_id=eq.${userId}&web_scheduled=is.true&web_sent=eq.0&order=send_at.asc`);
+  return (rows || []).map(shapeScheduled);
+}
+
+async function scheduledDue(now = Date.now()) {
+  const rows = await rest(`message_reminders?select=*,conversations(title,is_group)&web_scheduled=is.true&web_sent=eq.0&send_at=lte.${new Date(now).toISOString()}`);
+  return (rows || []).map(shapeScheduled);
+}
+
+/** sent: 1 = went out, 2 = dropped because the sender left the chat. */
+async function scheduledMark(id, sent) {
+  await rest(`message_reminders?id=eq.${id}`, {
+    method: 'PATCH', body: { web_sent: sent }, prefer: 'return=minimal',
+  });
+}
+
+// ------------------------------------------------------------------- push ---
+
+async function pushDeviceSave({ token, userId, platform = 'web' }) {
+  await rest('user_devices?on_conflict=user_id,fcm_token', {
+    method: 'POST',
+    body: [{ user_id: userId, fcm_token: token, platform, last_seen_at: new Date().toISOString() }],
+    prefer: 'resolution=merge-duplicates,return=minimal',
+  });
+}
+
+async function pushDevicesFor(userId) {
+  const rows = await rest(`user_devices?select=fcm_token&user_id=eq.${userId}`);
+  return (rows || []).map((r) => r.fcm_token);
+}
+
+/** A token the push service reported gone is removed: it can never deliver
+ *  again, and keeping it would fail on every send. */
+async function pushDeviceRemove(token) {
+  await rest(`user_devices?fcm_token=eq.${encodeURIComponent(token)}`, {
+    method: 'DELETE', prefer: 'return=minimal',
+  });
+}
+
+async function pushSubSave({ userId, endpoint, p256dh, auth }) {
+  await rest('web_push_subs?on_conflict=endpoint', {
+    method: 'POST',
+    body: [{ user_id: userId, endpoint, p256dh, auth }],
+    prefer: 'resolution=merge-duplicates,return=minimal',
+  });
+}
+
+async function pushSubsFor(userId) {
+  return (await rest(`web_push_subs?select=*&user_id=eq.${userId}`)) || [];
+}
+
+async function pushSubRemove(id) {
+  await rest(`web_push_subs?id=eq.${id}`, { method: 'DELETE', prefer: 'return=minimal' });
+}
+
+// ------------------------------------------------------------------ polls ---
+// Chat polls are the site's; the app's `poll_options`/`poll_votes` are tied to
+// feed posts, so chat polls keep their options on the poll row and votes in
+// `web_poll_votes`.
+
+function shapePoll(r) {
+  return {
+    id: r.id,
+    chat_id: r.conversation_id,
+    message_id: r.message_id,
+    question: r.question,
+    options: JSON.stringify(r.options || []),
+    multi: r.multiple ? 1 : 0,
+    created_by: r.created_by,
+    created_at: Date.parse(r.created_at),
+    closed_at: r.closed_at ? Date.parse(r.closed_at) : null,
+  };
+}
+
+async function pollCreate({ chatId, messageId = null, question, options = [], multi = false, createdBy }) {
+  const rows = await rest('polls', {
+    method: 'POST',
+    body: [{
+      conversation_id: chatId, message_id: messageId, question,
+      options, multiple: !!multi, created_by: createdBy,
+    }],
+    prefer: 'return=representation',
+  });
+  return shapePoll(one(rows));
+}
+
+async function pollByMessage(messageId) {
+  const r = one(await rest(`polls?select=*&message_id=eq.${messageId}&limit=1`));
+  return r ? shapePoll(r) : null;
+}
+
+async function pollById(id) {
+  const r = one(await rest(`polls?select=*&id=eq.${id}`));
+  return r ? shapePoll(r) : null;
+}
+
+async function pollVotes(pollId) {
+  const rows = await rest(`web_poll_votes?select=user_id,opt,created_at&poll_id=eq.${pollId}`);
+  return (rows || []).map((r) => ({ poll_id: pollId, user_id: r.user_id, opt: r.opt, created_at: Date.parse(r.created_at) }));
+}
+
+/** Tapping the same option again takes the vote back, as the site does. */
+async function pollVote({ pollId, userId, opt }) {
+  const cur = one(await rest(`web_poll_votes?select=opt&poll_id=eq.${pollId}&user_id=eq.${userId}&limit=1`));
+  if (cur && cur.opt === opt) {
+    await rest(`web_poll_votes?poll_id=eq.${pollId}&user_id=eq.${userId}`, {
+      method: 'DELETE', prefer: 'return=minimal',
+    });
+    return null;
+  }
+  await rest('web_poll_votes?on_conflict=poll_id,user_id', {
+    method: 'POST',
+    body: [{ poll_id: pollId, user_id: userId, opt }],
+    prefer: 'resolution=merge-duplicates,return=minimal',
+  });
+  return { poll_id: pollId, user_id: userId, opt };
+}
+
+// ------------------------------------------------------------------ games ---
+// Same two kinds the app plays. The site's own state object goes in `state`
+// untouched, so a game started on one surface is readable on the other.
+
+function shapeGame(r) {
+  return {
+    id: r.id,
+    chatId: r.conversation_id,
+    kind: r.kind,
+    state: r.state || {},
+    createdBy: r.created_by,
+    createdAt: Date.parse(r.created_at),
+    updatedAt: Date.parse(r.updated_at),
+  };
+}
+
+async function gameCreate({ chatId, kind, state = {}, createdBy }) {
+  const rows = await rest('games', {
+    method: 'POST',
+    body: [{
+      conversation_id: chatId,
+      kind: kind === 'categories' ? 'categories' : 'xo',
+      state,
+      status: 'active',
+      created_by: createdBy,
+    }],
+    prefer: 'return=representation',
+  });
+  return shapeGame(one(rows));
+}
+
+async function gameById(id) {
+  const r = one(await rest(`games?select=*&id=eq.${id}`));
+  return r ? shapeGame(r) : null;
+}
+
+async function gameSaveState(id, state) {
+  const done = state && (state.status === 'finished' || state.status === 'done' || !!state.winner);
+  const rows = await rest(`games?id=eq.${id}`, {
+    method: 'PATCH',
+    body: { state, status: done ? 'finished' : 'active', updated_at: new Date().toISOString() },
+    prefer: 'return=representation',
+  });
+  return shapeGame(one(rows));
+}
+
+// --------------------------------------------------------------- settings ---
+// The site's settings are flat key/value strings; `app_settings` stores jsonb.
+// Strings go in as JSON strings and come back as the same string.
+
+async function getSetting(key) {
+  const r = one(await rest(`app_settings?select=value&key=eq.${encodeURIComponent(key)}&limit=1`));
+  if (!r) return null;
+  return typeof r.value === 'string' ? r.value : JSON.stringify(r.value);
+}
+
+async function setSetting(key, value, by = null) {
+  await rest('app_settings?on_conflict=key', {
+    method: 'POST',
+    body: [{ key, value, updated_by: by, updated_at: new Date().toISOString() }],
+    prefer: 'resolution=merge-duplicates,return=minimal',
+  });
+}
+
+/** Fill in the site's keys on first boot without touching ones already set. */
+async function seedSettings(defaults) {
+  for (const [key, value] of Object.entries(defaults || {})) {
+    const cur = await getSetting(key);
+    if (cur === null) await setSetting(key, value);
+  }
+}
+
+async function allSettings() {
+  const rows = await rest('app_settings?select=key,value');
+  const out = {};
+  for (const r of rows || []) out[r.key] = typeof r.value === 'string' ? r.value : JSON.stringify(r.value);
+  return out;
+}
+
+// -------------------------------------------------------------- admin log ---
+
+async function adminLog(adminId, action, target = '', detail = '') {
+  await rest('admin_audit_log', {
+    method: 'POST',
+    body: [{
+      admin_id: adminId,
+      action,
+      target_id: String(target || ''),
+      details: { detail: String(detail || '') },
+    }],
+    prefer: 'return=minimal',
+  });
+}
+
+async function adminLogList(limit = 200) {
+  const rows = await rest(`admin_audit_log?select=*,admin:profiles!admin_audit_log_admin_id_fkey(full_name,username)&order=created_at.desc&limit=${limit}`);
+  return (rows || []).map((r) => ({
+    id: r.id,
+    admin_id: r.admin_id,
+    admin_name: r.admin?.full_name ?? null,
+    action: r.action,
+    target: r.target_id,
+    detail: r.details?.detail ?? '',
+    created_at: Date.parse(r.created_at),
+  }));
+}
+
+// --------------------------------------------------------------- sessions ---
+// The site's login cookie. Rows live server-side in `web_sessions`; the browser
+// only ever holds the token.
+
+async function sessionCreate({ token, userId, userAgent = null, ip = null, days = 30 }) {
+  const expires = new Date(Date.now() + days * 86400000).toISOString();
+  await rest('web_sessions?on_conflict=id', {
+    method: 'POST',
+    body: [{ id: token, user_id: userId, expires_at: expires, user_agent: userAgent, ip }],
+    prefer: 'resolution=merge-duplicates,return=minimal',
+  });
+}
+
+async function sessionByToken(token) {
+  const r = one(await rest(`web_sessions?select=*&id=eq.${encodeURIComponent(token)}&limit=1`));
+  if (!r) return null;
+  if (Date.parse(r.expires_at) <= Date.now()) return null;
+  return { token: r.id, user_id: r.user_id, created_at: Date.parse(r.created_at), last_seen: r.last_seen ? Date.parse(r.last_seen) : null };
+}
+
+async function sessionTouch(token) {
+  await rest(`web_sessions?id=eq.${encodeURIComponent(token)}`, {
+    method: 'PATCH', body: { last_seen: new Date().toISOString() }, prefer: 'return=minimal',
+  });
+}
+
+/** Signing out ends that one session, as the site's logout does. */
+async function sessionDestroy(token) {
+  await rest(`web_sessions?id=eq.${encodeURIComponent(token)}`, {
+    method: 'DELETE', prefer: 'return=minimal',
+  });
+}
+
+async function sessionsForUser(userId) {
+  const rows = await rest(`web_sessions?select=*&user_id=eq.${userId}&expires_at=gt.${new Date().toISOString()}`);
+  return (rows || []).map((r) => ({ token: r.id, user_id: r.user_id, created_at: Date.parse(r.created_at), ip: r.ip, ua: r.user_agent }));
+}
+
+// ---------------------------------------------------------------- devices ---
+// The device list on a profile: the last few places the account signed in.
+
+async function deviceTouch(userId, ip, ua) {
+  await rest('web_devices', {
+    method: 'POST',
+    body: [{ user_id: userId, ip: ip || null, ua: ua || null }],
+    prefer: 'return=minimal',
+  });
+}
+
+async function devicesFor(userId, limit = 6) {
+  const rows = await rest(`web_devices?select=ip,ua,last_seen&user_id=eq.${userId}&order=last_seen.desc&limit=60`);
+  const seen = new Map();
+  for (const r of rows || []) {
+    const key = `${r.ip}|${r.ua}`;
+    if (!seen.has(key)) seen.set(key, { ip: r.ip, ua: r.ua, lastSeen: Date.parse(r.last_seen) });
+  }
+  return [...seen.values()].slice(0, limit);
+}
+
+// ----------------------------------------------------------- account close ---
+// The site's admin delete-user endpoint. It is the one place this layer does not
+// copy the site: the site hard-deletes the person's messages and memberships,
+// which would take away history the other people in those chats still have. Here
+// the profile is marked deleted and suspended, the person's own rows are cleared,
+// and messages and memberships stay.
+
+async function purgeUser(userId) {
+  const now = new Date().toISOString();
+  const del = (path) => rest(path, { method: 'DELETE', prefer: 'return=minimal' });
+  const patch = (path, body) => rest(path, { method: 'PATCH', body, prefer: 'return=minimal' });
+
+  await del(`message_reactions?user_id=eq.${userId}`);
+  await del(`web_poll_votes?user_id=eq.${userId}`);
+  await del(`web_sessions?user_id=eq.${userId}`);
+  await del(`web_devices?user_id=eq.${userId}`);
+  await del(`web_push_subs?user_id=eq.${userId}`);
+  await del(`user_devices?user_id=eq.${userId}`);
+  await del(`blocks?or=(blocker_id.eq.${userId},blocked_id.eq.${userId})`);
+  await patch(`stories?author_id=eq.${userId}`, { is_hidden: true });
+  await patch(`chat_folders?user_id=eq.${userId}`, { deleted_at: now });
+  await patch(`message_reminders?user_id=eq.${userId}&web_scheduled=is.true`, { web_sent: 2 });
+  await patch(`reports?reporter_id=eq.${userId}`, { status: 'dismissed' });
+  await patch(`profiles?id=eq.${userId}`, { deleted_at: now, is_suspended: true });
+}
+
 module.exports = {
   emailForLogin,
   signInWithPassword,
@@ -265,4 +886,75 @@ module.exports = {
   clearReaction,
   notificationsFor,
   markNotificationsRead,
+
+  uploadAdd,
+  uploadByName,
+  uploadClaim,
+  uploadForget,
+  uploadNames,
+
+  isBlocked,
+  blockedIds,
+  blockedUsers,
+  blockUser,
+  unblockUser,
+
+  storyCreate,
+  storiesActive,
+  storyById,
+  storyView,
+  storyViewers,
+  storyHide,
+
+  reportCreate,
+  reportsList,
+  reportById,
+  reportResolve,
+  reportsOpenCount,
+
+  foldersFor,
+  folderCreate,
+  folderUpdate,
+  folderDelete,
+
+  scheduledCreate,
+  scheduledFor,
+  scheduledDue,
+  scheduledMark,
+
+  pushDeviceSave,
+  pushDevicesFor,
+  pushDeviceRemove,
+  pushSubSave,
+  pushSubsFor,
+  pushSubRemove,
+
+  pollCreate,
+  pollByMessage,
+  pollById,
+  pollVotes,
+  pollVote,
+
+  gameCreate,
+  gameById,
+  gameSaveState,
+
+  getSetting,
+  setSetting,
+  seedSettings,
+  allSettings,
+
+  adminLog,
+  adminLogList,
+
+  sessionCreate,
+  sessionByToken,
+  sessionTouch,
+  sessionDestroy,
+  sessionsForUser,
+
+  deviceTouch,
+  devicesFor,
+
+  purgeUser,
 };

@@ -15,38 +15,85 @@ the site moves onto Supabase.
 
 ## What is ready
 
-- `supabase/db.js` — the core data layer for the six tables that carry the chat:
-  `users`/`profiles`, `chats`/`conversations`, `chat_members`/`conversation_members`,
-  `messages`, `reactions`/`message_reactions`, `notifications`.
-  It keeps the shape `server.js` expects (`chat_id`, `file_url`, integer
-  `created_at`, `type` for the message kind) so the templates and the client do
-  not change. The service key is read from the environment on the server only.
-- Migrations already applied to the project (additive, nothing altered):
-  `web_sessions`, `web_push_subs`, `chat_folders`, `polls`, `web_uploads`, plus
-  `send_at` and `web_scheduled` on `message_reminders`.
+- `supabase/db.js` — the whole data layer, not just the chat core. Every table the
+  site touches has a replacement, and every function returns the shape `server.js`
+  and its templates already expect (`chat_id`, `file_url`, integer `created_at`,
+  `type` for the message kind), so the UI does not change. The service key is read
+  from the environment on the server only and never reaches a browser.
+- Migrations applied to the project, all additive: the new tables `web_sessions`,
+  `web_devices`, `web_push_subs`, `chat_folders`, `polls`, `web_poll_votes`,
+  `web_uploads`, and new columns on existing tables (listed below). No table was
+  dropped, no column removed, no type changed, and every new column has a default.
 
-## The 243 query sites in `server.js`
+## Coverage
 
-`supabase/db.js` covers the chat core. What each remaining group needs:
+`server.js` makes 241 database calls touching 248 table references. All 248 have a
+replacement; the only two not carried are `sqlite_master` reads, which are the
+site's own `CREATE TABLE` bootstrap — Supabase migrations do that job now.
 
-| Area | Sites | Status |
-| --- | --- | --- |
-| users / auth lookup | ~31 | covered by `userById`, `userByUsername`, `emailForLogin`, `signInWithPassword`; the session cookie moves to `web_sessions` |
-| chats, members | ~34 | covered by `chatById`, `chatMembers`, `isMember`, `memberIds`, `chatsFor` |
-| messages | ~56 | covered by `messagesPage`, `lastMessage`, `sendMessage`, `markRead`; receipts become the member watermarks the app already uses |
-| reactions | 4 | covered |
-| notifications | 2 | covered |
-| uploads | 6 | `web_uploads` table exists; the write path moves to Cloudinary like the app's |
-| stories, story_views | 8 | map to `stories`, `story_views`; not written yet |
-| blocks, reports | 10 | map to `blocks`, `reports`; not written yet |
-| folders | 4 | `chat_folders` exists; not written yet |
-| scheduled | 3 | `message_reminders.send_at` exists; not written yet |
-| push_subs, push_devices | 5 | `web_push_subs` and `user_devices` exist; not written yet |
-| polls, poll_votes | 6 | `polls` exists; not written yet |
-| games | 1 | maps to `games`; the old state format is history only |
-| settings | 2 | maps to `app_settings` with the site's keys added |
-| admin_log | 1 | maps to `admin_audit_log` |
-| app_blobs | 2 | dropped by design; the SQLite file stays as rollback |
+| Table (site) | Calls | Now | Status |
+| --- | --- | --- | --- |
+| `messages` | 64 | `messages` | covered |
+| `users` | 39 | `profiles` + auth | covered |
+| `chat_members` | 34 | `conversation_members` | covered |
+| `chats` | 31 | `conversations` | covered |
+| `sessions` | 9 | `web_sessions` | covered |
+| `uploads` | 7 | `web_uploads` | covered |
+| `blocks` | 6 | `blocks` | covered |
+| `reports` | 6 | `reports` | covered |
+| `stories` | 6 | `stories` | covered |
+| `scheduled` | 5 | `message_reminders` | covered |
+| `folders` | 5 | `chat_folders` | covered |
+| `reactions` | 4 | `message_reactions` | covered |
+| `poll_votes` | 4 | `web_poll_votes` | covered |
+| `notifications` | 4 | `notifications` | covered |
+| `settings` | 3 | `app_settings` | covered |
+| `polls` | 3 | `polls` | covered |
+| `push_devices` | 3 | `user_devices` | covered |
+| `push_subs` | 3 | `web_push_subs` | covered |
+| `games` | 3 | `games` | covered |
+| `story_views` | 3 | `story_views` | covered |
+| `devices` | 2 | `web_devices` | covered |
+| `admin_log` | 2 | `admin_audit_log` | covered |
+| `sqlite_master` | 2 | — | not carried (schema bootstrap) |
+
+### Notes per group
+
+- **uploads** — `web_uploads` records who owns a file and which chat it was posted
+  in. The bytes stay on Cloudinary, the same cloud and preset the app already uses.
+  A file whose upload failed is marked `forgotten`, not deleted.
+- **stories / story_views** — `stories` has no media-type column, so the type is
+  read from the file extension. A story whose URL has no extension shows as an
+  image. Expired and hidden stories stay as rows.
+- **blocks** — a block row exists only while the block is in force, so unblocking
+  removes it, exactly as the site does and as the app expects.
+- **reports** — a report on a message records the author as the target and keeps
+  the message id in a new column, so the admin panel can still show what was
+  reported.
+- **folders** — `chat_folders` gained `emoji` and `deleted_at`; removing a folder
+  marks it.
+- **scheduled** — `message_reminders` gained `web_sent`; `remind_at` mirrors
+  `send_at` because the table requires it.
+- **push** — device tokens go to `user_devices`, browser subscriptions to
+  `web_push_subs` with the same endpoint/p256dh/auth. The VAPID keys move into
+  `app_settings` unchanged.
+- **polls** — chat polls keep their options on the poll row and their votes in
+  `web_poll_votes`, because the app's `poll_options`/`poll_votes` are tied to feed
+  posts. Tapping the same option again takes the vote back, as the site does.
+- **games** — the same two kinds the app plays, with the site's state object kept
+  whole, so a game started on one surface is readable on the other.
+- **settings** — the site's flat string values go into `app_settings` as JSON
+  strings and come back as the same strings.
+- **admin log** — target and detail go into `target_id` and `details`.
+
+## One deliberate difference
+
+The site's admin "delete user" hard-deletes that person's messages and
+memberships. This layer does not: it marks the profile deleted and suspended,
+clears the person's own rows (votes, reactions, sessions, devices, push, blocks,
+folders, stories, scheduled sends) and leaves messages and memberships, so the
+other people in those chats do not lose their history. **This needs the owner's
+word before the site goes live on it.**
 
 ## What has to happen before this branch is merged
 
@@ -58,9 +105,10 @@ the site moves onto Supabase.
    app, and a message sent in the app visible on the site.
 4. Only then a push to the deploy branch, which restarts the live site.
 
-## Not carried
+## Verification so far
 
-- The site's own `sessions` rows (they expire; everyone signs in again through
-  Supabase Auth with the same username and password).
-- `app_blobs`, the SQLite-in-Postgres persistence.
-- The old game state format: playable games do not survive, the history does.
+- `node --check supabase/db.js` passes.
+- Every write path in the layer was run against the live schema inside a
+  transaction that was rolled back: inserts, conflict targets, foreign keys and
+  check constraints all accepted, and no row was left behind.
+- Not yet verified: the PostgREST round trip itself, which needs the service key.
