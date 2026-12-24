@@ -116,7 +116,9 @@ async function messageOut(row) {
   return {
     id: row.id,
     chatId: row.chat_id,
-    type: row.type,
+    // The app stores voice notes as kind 'voice'; the site speaks 'audio'. Map here so
+    // neither surface sees a voice note rendered as a plain file.
+    type: row.type === 'voice' ? 'audio' : row.type,
     body: row.deleted ? '' : (row.body || ''),
     file: row.deleted || !row.file_url ? null : {
       url: row.file_url,
@@ -463,6 +465,8 @@ app.post('/api/chats/:id/messages', requireAuth, async (req, res, next) => {
     }
     let type = String(req.body.type || 'text');
     if (!['text', 'image', 'video', 'audio', 'file'].includes(type)) type = 'text';
+    // The database's kind check allows 'voice', not 'audio'.
+    if (type === 'audio') type = 'voice';
     const body = clampStr(req.body.body, 4000);
     const fileUrl = req.body.fileUrl ? clampStr(req.body.fileUrl, 400) : null;
     if (!body && !fileUrl) return res.status(400).json({ error: 'الرسالة فاضية' });
