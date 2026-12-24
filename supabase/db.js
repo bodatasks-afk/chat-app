@@ -261,6 +261,7 @@ function shapeUpload(r) {
     chat_id: r.chat_id,
     public_id: r.public_id,
     resource_type: r.resource_type,
+    url: r.url,
     created_at: Date.parse(r.created_at),
   };
 }

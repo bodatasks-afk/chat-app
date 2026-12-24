@@ -13,6 +13,9 @@ const path = require('path');
 const crypto = require('crypto');
 const http = require('http');
 const express = require('express');
+const multer = require('multer');
+const fs = require('fs');
+const os = require('os');
 const { WebSocketServer, WebSocket } = require('ws');
 const data = require('./supabase/db');
 
@@ -1113,6 +1116,65 @@ app.post('/api/admin/broadcast', requireAuth, requireAdmin, async (req, res, nex
     const ids = await data.allUserIds();
     for (const id of ids) await data.notify(id, { type: 'broadcast', title: text });
     res.json({ ok: true, sent: ids.length });
+  } catch (e) { next(e); }
+});
+
+
+/* ---------------- uploads ----------------
+ * Files live on Cloudinary, the same cloud and unsigned preset the app uses.
+ * The row in web_uploads is only the ownership record.
+ */
+const CLD_CLOUD = process.env.CLOUDINARY_CLOUD_NAME || 'jqx6rf3f';
+const CLD_PRESET = process.env.CLOUDINARY_UPLOAD_PRESET || 'lamma_unsigned';
+const ALLOWED_MIME = /^(image\/|video\/|audio\/|application\/pdf|application\/zip|application\/x-zip|application\/msword|application\/vnd\.|text\/plain|application\/octet-stream)/i;
+const uploadMw = multer({ dest: os.tmpdir(), limits: { fileSize: 25 * 1024 * 1024, files: 1 } });
+
+app.post('/api/upload', requireAuth, (req, res) => {
+  uploadMw.single('file')(req, res, async (err) => {
+    try {
+      if (err) return res.status(400).json({ error: err.code === 'LIMIT_FILE_SIZE' ? 'الملف أكبر من ٢٥ ميجا' : 'مشكلة في رفع الملف' });
+      if (!req.file) return res.status(400).json({ error: 'مفيش ملف' });
+      if (!ALLOWED_MIME.test(req.file.mimetype || '')) {
+        fs.unlink(req.file.path, () => {});
+        return res.status(400).json({ error: 'نوع الملف مش مدعوم' });
+      }
+      if (!req.file.size) { fs.unlink(req.file.path, () => {}); return res.status(400).json({ error: 'الملف فاضي' }); }
+      const isImage = /^image\//i.test(req.file.mimetype || '');
+      if (isImage && req.file.size > 10 * 1024 * 1024) {
+        fs.unlink(req.file.path, () => {});
+        return res.status(400).json({ error: 'الصورة أكبر من ١٠ ميجا، صغّرها وجرب تاني' });
+      }
+      const name = Date.now().toString(36) + '-' + crypto.randomBytes(8).toString('hex') + (path.extname(req.file.originalname || '') || '').toLowerCase().slice(0, 10);
+      const form = new FormData();
+      form.append('upload_preset', CLD_PRESET);
+      form.append('public_id', 'chatapp/' + name.replace(/\.[^.]+$/, ''));
+      form.append('file', new Blob([fs.readFileSync(req.file.path)], { type: req.file.mimetype || 'application/octet-stream' }), name);
+      const up = await fetch(`https://api.cloudinary.com/v1_1/${CLD_CLOUD}/auto/upload`, { method: 'POST', body: form });
+      fs.unlink(req.file.path, () => {});
+      if (!up.ok) {
+        const txt = await up.text().catch(() => '');
+        console.error('[cloudinary]', up.status, txt.slice(0, 160));
+        return res.status(502).json({ error: 'الرفع فشل، جرب تاني' });
+      }
+      const out = await up.json();
+      await data.uploadAdd({
+        name, ownerId: req.user.id, publicId: out.public_id,
+        resourceType: out.resource_type, mime: req.file.mimetype, size: req.file.size, url: out.secure_url,
+      });
+      res.json({ url: out.secure_url, name: req.file.originalname || name, size: req.file.size, mime: req.file.mimetype });
+    } catch (e) {
+      console.error('[upload]', e.message);
+      res.status(500).json({ error: 'الرفع فشل، جرب تاني' });
+    }
+  });
+});
+
+/* Old links: /uploads/<name> keeps working, pointed at where the file now lives. */
+app.get('/uploads/:name', async (req, res, next) => {
+  try {
+    const u = await data.uploadByName(req.params.name);
+    if (u && u.url) return res.redirect(302, u.url);
+    return res.status(404).json({ error: 'الملف مش موجود', name: req.params.name });
   } catch (e) { next(e); }
 });
 
