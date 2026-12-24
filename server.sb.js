@@ -13,6 +13,7 @@ const path = require('path');
 const crypto = require('crypto');
 const http = require('http');
 const express = require('express');
+const bcrypt = require('bcryptjs');
 const multer = require('multer');
 const fs = require('fs');
 const os = require('os');
@@ -1268,6 +1269,445 @@ app.get('/api/admin/log', requireAuth, requireAdmin, async (req, res, next) => {
   try {
     res.json({ log: await data.adminLogList(200) });
   } catch (e) { next(e); }
+});
+
+
+/* ---------------- admin: one user ---------------- */
+app.get('/api/admin/users/:id', requireAuth, requireAdmin, async (req, res, next) => {
+  try {
+    const d = await data.adminUserDetail(req.params.id);
+    if (!d) return res.status(404).json({ error: 'المستخدم مش موجود' });
+    const recent = [];
+    for (const r of d.recent) recent.push(await messageOut(r));
+    res.json({
+      user: {
+        id: d.user.id, username: d.user.username, name: d.user.full_name, email: '',
+        bio: d.user.bio || '', avatar: d.user.avatar_url || null, role: d.user.role,
+        perms: '', banned: !!d.user.is_banned, banReason: d.user.moderation_reason || '',
+        createdAt: d.user.created_at ? Date.parse(d.user.created_at) : 0,
+        lastSeen: d.user.last_seen_at ? Date.parse(d.user.last_seen_at) : 0,
+        lastLogin: d.user.last_seen_at ? Date.parse(d.user.last_seen_at) : 0,
+      },
+      stats: d.stats,
+      devices: d.devices,
+      recent,
+      attachments: d.attachments,
+    });
+  } catch (e) { next(e); }
+});
+
+app.post('/api/admin/users/:id/reset-password', requireAuth, requireAdmin, async (req, res, next) => {
+  try {
+    const p = await data.profileState(req.params.id);
+    if (!p) return res.status(404).json({ error: 'المستخدم مش موجود' });
+    const isAdmin = ['administrator', 'super_administrator'].includes(p.role);
+    if (isAdmin && p.id !== req.user.id) return res.status(403).json({ error: 'مش ممكن تعيد تعيين باسورد أدمن تاني' });
+    const tmp = 'tmp-' + crypto.randomBytes(4).toString('hex');
+    await data.setPassword(p.id, tmp);
+    // sign that person out everywhere, as the old site did
+    const sessions = await data.sessionsForUser(p.id);
+    for (const s of sessions) await data.sessionDestroy(s.token);
+    await data.adminLog(req.user.id, 'reset-password', p.id, '').catch(() => {});
+    res.json({ password: tmp });
+  } catch (e) { next(e); }
+});
+
+// Delete follows the agreed rule: the profile is marked deleted and suspended, the
+// person's own rows are cleared, messages and memberships stay so nobody loses history.
+app.post('/api/admin/users/:id/delete', requireAuth, requireAdmin, async (req, res, next) => {
+  try {
+    const p = await data.profileState(req.params.id);
+    if (!p) return res.status(404).json({ error: 'المستخدم مش موجود' });
+    if (p.id === req.user.id) return res.status(400).json({ error: 'مش ممكن تحذف نفسك' });
+    if (['administrator', 'super_administrator'].includes(p.role)) return res.status(403).json({ error: 'مش ممكن تحذف أدمن' });
+    await data.purgeUser(p.id);
+    await data.adminLog(req.user.id, 'delete-user', p.id, p.username || '').catch(() => {});
+    res.json({ ok: true, soft: true });
+  } catch (e) { next(e); }
+});
+
+app.post('/api/admin/users/:id/role', requireAuth, requireAdmin, async (req, res, next) => {
+  try {
+    const role = ['user', 'moderator', 'administrator', 'super_administrator'].includes(req.body.role) ? req.body.role : 'user';
+    if (req.user.role === 'admin' && role === 'super_administrator') {
+      const me = await data.profileState(req.user.id);
+      if (!me || me.role !== 'super_administrator') return res.status(403).json({ error: 'ده للسوبر أدمن بس' });
+    }
+    await data.setProfileFlags(req.params.id, { role });
+    await data.adminLog(req.user.id, 'role', req.params.id, role).catch(() => {});
+    res.json({ ok: true, role });
+  } catch (e) { next(e); }
+});
+
+app.post('/api/admin/reports/:id/decision', requireAuth, requireAdmin, async (req, res, next) => {
+  try {
+    await data.reportResolve(req.params.id, {
+      status: req.body.status === 'dismissed' ? 'dismissed' : 'resolved',
+      by: req.user.id, note: clampStr(req.body.note, 300) || null,
+    });
+    res.json({ ok: true });
+  } catch (e) { next(e); }
+});
+
+
+/* ---------------- games ----------------
+ * Same two kinds the app plays, same state object, same table, so a game started
+ * on either surface is the same game.
+ */
+const XO_LINES = [[0,1,2],[3,4,5],[6,7,8],[0,3,6],[1,4,7],[2,5,8],[0,4,8],[2,4,6]];
+const GAME_LETTERS = ['أ','ب','ت','ج','ح','خ','د','ر','س','ش','ص','ط','ع','ف','ق','ك','ل','م','ن','هـ','و','ي'];
+const GAME_CATS = ['اسم', 'حيوان', 'نبات', 'جماد', 'بلاد'];
+
+function normAr(s) {
+  return String(s || '').trim().toLowerCase()
+    .replace(/[\u064B-\u0652\u0670\u0640]/g, '')
+    .replace(/[أإآٱ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه')
+    .replace(/\s+/g, ' ');
+}
+function xoWinner(board) {
+  for (const [a, b, c] of XO_LINES) {
+    if (board[a] && board[a] === board[b] && board[a] === board[c]) return { symbol: board[a], line: [a, b, c] };
+  }
+  return board.every(Boolean) ? { symbol: null, line: null } : null;
+}
+function newGameState(kind, userId, name) {
+  if (kind === 'xo') {
+    return { board: new Array(9).fill(null), players: [{ id: userId, name, symbol: 'X' }], turn: null, status: 'waiting', winner: null, line: null };
+  }
+  return {
+    letter: GAME_LETTERS[Math.floor(Math.random() * GAME_LETTERS.length)],
+    categories: GAME_CATS.slice(), round: 1, maxRounds: 3, endsAt: 0, reviewEndsAt: 0, reviews: {},
+    answers: {}, scores: { [userId]: 0 }, players: [{ id: userId, name }],
+    status: 'waiting', lastRound: null,
+  };
+}
+function scoreRound(state) {
+  const norm = {};
+  for (const p of state.players) {
+    const a = state.answers[p.id] || {};
+    norm[p.id] = {};
+    for (const c of state.categories) norm[p.id][c] = normAr(a[c]);
+  }
+  const otherOf = (id) => state.players.find((p) => p.id !== id);
+  const marked = (ownerId, cat) => {
+    const other = otherOf(ownerId);
+    const rev = other && state.reviews ? state.reviews[other.id] : null;
+    return !!(rev && rev.marks && rev.marks[cat] === true);
+  };
+  const detail = {};
+  for (const c of state.categories) {
+    const [p1, p2] = state.players.map((p) => p.id);
+    const a1 = norm[p1] ? norm[p1][c] : '';
+    const a2 = p2 && norm[p2] ? norm[p2][c] : '';
+    const valid1 = a1 && a1.startsWith(normAr(state.letter)) && marked(p1, c);
+    const valid2 = a2 && a2.startsWith(normAr(state.letter)) && marked(p2, c);
+    let s1 = 0, s2 = 0;
+    if (valid1 && valid2 && a1 === a2) { s1 = 0; s2 = 0; }
+    else { if (valid1) s1 = 10; if (valid2) s2 = 10; }
+    state.scores[p1] = (state.scores[p1] || 0) + s1;
+    if (p2) state.scores[p2] = (state.scores[p2] || 0) + s2;
+    detail[c] = {
+      [p1]: { answer: (state.answers[p1] || {})[c] || '', score: s1, ok: !!valid1 },
+      ...(p2 ? { [p2]: { answer: (state.answers[p2] || {})[c] || '', score: s2, ok: !!valid2 } } : {}),
+    };
+  }
+  state.lastRound = { letter: state.letter, detail };
+  state.status = 'scoring';
+  state.endsAt = 0;
+  state.reviewEndsAt = 0;
+  return state;
+}
+
+async function emitGame(g) {
+  for (const uid of await membersCached(g.chatId)) emitTo([uid], { type: 'game', chatId: g.chatId, game: g });
+}
+
+app.post('/api/chats/:id/games', requireAuth, async (req, res, next) => {
+  try {
+    const chatId = req.params.id;
+    if (!(await isMember(chatId, req.user.id))) return res.status(403).json({ error: 'مش عضو في المحادثة' });
+    const kind = req.body.kind === 'categories' ? 'categories' : 'xo';
+    const state = newGameState(kind, req.user.id, req.user.name);
+    const g = await data.gameCreate({ chatId, kind, state, createdBy: req.user.id });
+    const row = await data.sendMessage({ chatId, senderId: req.user.id, body: g.id, kind: 'text' });
+    const msg = await messageOut(row);
+    for (const uid of await memberIds(chatId)) emitTo([uid], { type: 'message', chatId, message: msg });
+    await emitGame(g);
+    res.json({ game: g, message: msg });
+  } catch (e) { next(e); }
+});
+
+app.get('/api/games/:id', requireAuth, async (req, res, next) => {
+  try {
+    let g = await data.gameById(req.params.id);
+    if (!g) return res.status(404).json({ error: 'اللعبة مش موجودة' });
+    if (!(await isMember(g.chatId, req.user.id))) return res.status(403).json({ error: 'مش عضو' });
+    const st = g.state;
+    if (g.kind === 'categories' && st.status === 'answering' && st.endsAt && nowMs() > st.endsAt) {
+      st.status = 'review';
+      st.reviews = {};
+      st.reviewEndsAt = nowMs() + 45000;
+      st.endsAt = 0;
+      st.stoppedBy = null;
+      g = await data.gameSaveState(g.id, st);
+    }
+    if (g.kind === 'categories' && st.status === 'review' && st.reviewEndsAt && nowMs() > st.reviewEndsAt) {
+      g = await data.gameSaveState(g.id, scoreRound(st));
+    }
+    res.json({ game: g });
+  } catch (e) { next(e); }
+});
+
+app.post('/api/games/:id/join', requireAuth, async (req, res, next) => {
+  try {
+    const g = await data.gameById(req.params.id);
+    if (!g) return res.status(404).json({ error: 'اللعبة مش موجودة' });
+    if (!(await isMember(g.chatId, req.user.id))) return res.status(403).json({ error: 'مش عضو' });
+    const st = g.state;
+    if (st.players.some((p) => p.id === req.user.id)) return res.json({ game: g });
+    if (st.players.length >= 2) return res.status(400).json({ error: 'اللعبة كاملة' });
+    if (g.kind === 'xo') {
+      st.players.push({ id: req.user.id, name: req.user.name, symbol: 'O' });
+      st.status = 'playing';
+      st.turn = st.players[0].id;
+    } else {
+      st.players.push({ id: req.user.id, name: req.user.name });
+      st.scores[req.user.id] = st.scores[req.user.id] || 0;
+      st.status = 'answering';
+      st.endsAt = nowMs() + 60000;
+    }
+    const saved = await data.gameSaveState(g.id, st);
+    await emitGame(saved);
+    res.json({ game: saved });
+  } catch (e) { next(e); }
+});
+
+app.post('/api/games/:id/move', requireAuth, async (req, res, next) => {
+  try {
+    const g = await data.gameById(req.params.id);
+    if (!g) return res.status(404).json({ error: 'اللعبة مش موجودة' });
+    if (!(await isMember(g.chatId, req.user.id))) return res.status(403).json({ error: 'مش عضو' });
+    let st = g.state;
+    const action = String(req.body.action || 'move');
+    const save = async () => { const s = await data.gameSaveState(g.id, st); await emitGame(s); return s; };
+
+    if (g.kind === 'xo') {
+      if (st.status !== 'playing') return res.status(400).json({ error: 'اللعبة مش شغالة' });
+      if (st.turn !== req.user.id) return res.status(400).json({ error: 'مش دورك' });
+      const i = Number(req.body.index);
+      if (!(i >= 0 && i <= 8)) return res.status(400).json({ error: 'مكان غلط' });
+      if (st.board[i]) return res.status(400).json({ error: 'المكان مشغول' });
+      const me = st.players.find((p) => p.id === req.user.id);
+      st.board[i] = me.symbol;
+      const w = xoWinner(st.board);
+      if (w) {
+        st.status = w.symbol ? 'won' : 'draw';
+        st.winner = w.symbol || null;
+        st.line = w.line || null;
+      } else {
+        st.turn = st.players.find((p) => p.id !== req.user.id).id;
+      }
+      return res.json({ game: await save() });
+    }
+
+    if (action === 'submit') {
+      if (st.status !== 'answering') return res.status(400).json({ error: 'الجولة مش مفتوحة' });
+      const answers = req.body.answers || {};
+      const mine = {};
+      for (const c of st.categories) mine[c] = clampStr(answers[c], 40);
+      st.answers[req.user.id] = mine;
+      const stopped = req.body.stop === true;
+      const everyone = st.players.every((p) => st.answers[p.id]);
+      if (stopped || everyone) {
+        st.status = 'review';
+        st.reviews = {};
+        st.reviewEndsAt = nowMs() + 45000;
+        st.endsAt = 0;
+        st.stoppedBy = stopped ? req.user.id : null;
+      }
+      return res.json({ game: await save() });
+    }
+    if (action === 'review') {
+      if (st.status !== 'review') return res.status(400).json({ error: 'المراجعة مش مفتوحة' });
+      const other = st.players.find((p) => p.id !== req.user.id);
+      if (!other) return res.status(400).json({ error: 'مفيش لاعب تاني' });
+      const marks = req.body.marks || {};
+      const clean = {};
+      for (const c of st.categories) clean[c] = marks[c] === true;
+      st.reviews = st.reviews || {};
+      st.reviews[req.user.id] = { target: other.id, marks: clean };
+      const all = st.players.every((p) => st.reviews[p.id]);
+      if (all) st = scoreRound(st);
+      return res.json({ game: await save() });
+    }
+    if (action === 'next') {
+      if (st.status !== 'scoring') return res.status(400).json({ error: 'لسه فيه حد ماسلمش' });
+      if (st.round >= st.maxRounds) { st.status = 'done'; return res.json({ game: await save() }); }
+      st.round += 1;
+      st.letter = GAME_LETTERS[Math.floor(Math.random() * GAME_LETTERS.length)];
+      st.answers = {};
+      st.status = 'answering';
+      st.endsAt = nowMs() + 60000;
+      st.lastRound = st.lastRound || null;
+      return res.json({ game: await save() });
+    }
+    res.status(400).json({ error: 'حركة غير معروفة' });
+  } catch (e) { next(e); }
+});
+
+
+/* ---------------- advanced search ---------------- */
+app.get('/api/search/advanced', requireAuth, async (req, res, next) => {
+  try {
+    const rows = await data.searchMessagesAdvanced(req.user.id, {
+      q: clampStr(req.query.q, 80).trim(),
+      from: Number(req.query.from) || 0,
+      to: Number(req.query.to) || 0,
+      type: clampStr(req.query.type, 12),
+      sender: clampStr(req.query.sender, 64) || '',
+      chatId: clampStr(req.query.chatId, 64) || '',
+    });
+    const out = [];
+    for (const r of rows) {
+      const chat = await data.chatById(r.chat_id);
+      out.push({ ...(await messageOut(r)), chatTitle: chat ? (chat.type === 'direct' ? 'محادثة' : chat.title) : null });
+    }
+    res.json({ messages: out });
+  } catch (e) { next(e); }
+});
+
+/* ---------------- channels ---------------- */
+app.get('/api/channels', requireAuth, async (req, res, next) => {
+  try {
+    const list = await data.publicChannels(60);
+    const channels = [];
+    for (const c of list) {
+      channels.push({
+        id: c.id, title: c.title, handle: c.handle, about: c.about,
+        members: (await memberIds(c.id)).length,
+        joined: await isMember(c.id, req.user.id),
+      });
+    }
+    res.json({ channels });
+  } catch (e) { next(e); }
+});
+
+app.post('/api/channels', requireAuth, async (req, res, next) => {
+  try {
+    const title = clampStr(req.body.title, 60).trim();
+    let handle = clampStr(req.body.handle, 30).trim().toLowerCase().replace(/[^a-z0-9_]/g, '');
+    if (!title) return res.status(400).json({ error: 'اسم القناة مطلوب' });
+    if (!handle) handle = 'ch' + crypto.randomBytes(3).toString('hex');
+    if (await data.chatByHandle(handle)) return res.status(409).json({ error: 'الاسم ده محجوز' });
+    const id = await data.createChat({
+      isGroup: true, title, createdBy: req.user.id,
+      isPublic: true, handle, about: clampStr(req.body.about, 200),
+    });
+    await data.addMember(id, req.user.id, 'owner');
+    res.json({ chat: await chatForUser(id, req.user.id) });
+  } catch (e) { next(e); }
+});
+
+app.post('/api/channels/:id/join', requireAuth, async (req, res, next) => {
+  try {
+    const chat = await data.chatById(req.params.id);
+    if (!chat || chat.type !== 'channel') return res.status(404).json({ error: 'القناة مش موجودة' });
+    if (!(await isMember(chat.id, req.user.id))) {
+      await data.addMember(chat.id, req.user.id);
+      for (const uid of await memberIds(chat.id)) emitTo([uid], { type: 'chat-new', chat: await chatForUser(chat.id, uid) });
+    }
+    res.json({ chat: await chatForUser(chat.id, req.user.id) });
+  } catch (e) { next(e); }
+});
+
+/* ---------------- app lock (PIN / WebAuthn) ---------------- */
+app.get('/api/me/lock', requireAuth, async (req, res, next) => {
+  try {
+    const p = await data.profileState(req.user.id);
+    res.json({ lockEnabled: !!p.web_lock_enabled, hasBio: !!p.web_webauthn_id, bioId: p.web_webauthn_id || '' });
+  } catch (e) { next(e); }
+});
+
+app.post('/api/me/lock', requireAuth, async (req, res, next) => {
+  try {
+    const enabled = !!req.body.enabled;
+    const pin = String(req.body.pin || '');
+    if (enabled && !/^\d{4,8}$/.test(pin)) return res.status(400).json({ error: 'الرقم السري ٤ لـ ٨ أرقام' });
+    await data.updateProfile(req.user.id, {
+      web_pin_hash: enabled ? bcrypt.hashSync('pin:' + pin, 10) : '',
+      web_lock_enabled: enabled,
+    });
+    res.json({ lockEnabled: enabled });
+  } catch (e) { next(e); }
+});
+
+app.post('/api/me/unlock', requireAuth, async (req, res, next) => {
+  try {
+    const p = await data.profileState(req.user.id);
+    if (!p.web_lock_enabled) return res.json({ ok: true });
+    if (!rateLimit('unlock:' + p.id, 6, 10 * 60 * 1000)) return res.status(429).json({ error: 'محاولات كتير، استنى ١٠ دقايق' });
+    const pin = String(req.body.pin || '');
+    const stored = String(p.web_pin_hash || '');
+    const ok = stored.startsWith('$2') ? bcrypt.compareSync('pin:' + pin, stored) : (sha('pin:' + pin) === stored);
+    if (!ok) return res.status(400).json({ error: 'الرقم غلط' });
+    if (!stored.startsWith('$2')) {
+      await data.updateProfile(req.user.id, { web_pin_hash: bcrypt.hashSync('pin:' + pin, 10) });
+    }
+    res.json({ ok: true });
+  } catch (e) { next(e); }
+});
+
+app.post('/api/me/webauthn', requireAuth, async (req, res, next) => {
+  try {
+    if (req.body.remove) {
+      await data.updateProfile(req.user.id, { web_webauthn_id: '' });
+      return res.json({ ok: true, hasBio: false });
+    }
+    const id = clampStr(req.body.credentialId, 400);
+    if (!id) return res.status(400).json({ error: 'بيانات ناقصة' });
+    await data.updateProfile(req.user.id, { web_webauthn_id: id });
+    res.json({ ok: true, hasBio: true });
+  } catch (e) { next(e); }
+});
+
+/* ---------------- admin media tools ---------------- */
+app.get('/api/admin/schema', requireAuth, requireAdmin, async (req, res, next) => {
+  try {
+    const stats = await data.adminStats();
+    res.json({
+      store: 'supabase',
+      note: 'the site and the app share one Postgres database; there is no local file any more',
+      counts: stats,
+    });
+  } catch (e) { next(e); }
+});
+
+app.get('/api/admin/cloudinary', requireAuth, requireAdmin, async (req, res, next) => {
+  try {
+    const names = await data.uploadNames();
+    res.json({ cloudinary: true, files: names.length, note: 'every file already lives on Cloudinary; nothing local to move' });
+  } catch (e) { next(e); }
+});
+
+app.get('/api/admin/chat-avatars', requireAuth, requireAdmin, async (req, res, next) => {
+  try {
+    const list = await data.publicChannels(100);
+    res.json({ chats: list.map((c) => ({ id: c.id, title: c.title, avatar: null })) });
+  } catch (e) { next(e); }
+});
+
+/* ---------------- web manifest ---------------- */
+app.get('/manifest.webmanifest', (req, res) => {
+  const cfg = publicConfig();
+  const icon = cfg.icon || '/icons/icon-512.png';
+  res.setHeader('Content-Type', 'application/manifest+json; charset=utf-8');
+  res.setHeader('Cache-Control', 'no-cache');
+  res.json({
+    id: '/?source=pwa', name: cfg.appName, short_name: cfg.appName,
+    description: cfg.tagline || cfg.appName, start_url: '/?source=pwa', scope: '/',
+    display: 'standalone', background_color: '#0f1115', theme_color: cfg.brand || '#F4693C',
+    icons: [{ src: icon, sizes: '512x512', type: icon.endsWith('.svg') ? 'image/svg+xml' : 'image/png', purpose: 'any' }],
+  });
 });
 
 /* ---------------- boot ---------------- */

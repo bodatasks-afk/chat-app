@@ -104,7 +104,10 @@ async function chatById(id) {
   if (!c) return null;
   return {
     id: c.id,
-    type: c.is_group ? 'group' : 'direct',
+    type: c.web_is_public ? 'channel' : (c.is_group ? 'group' : 'direct'),
+    is_public: !!c.web_is_public,
+    handle: c.web_handle,
+    about: c.web_about || '',
     title: c.title,
     avatar: c.avatar_path,
     created_by: c.created_by,
@@ -890,7 +893,7 @@ async function setPassword(id, password) {
 }
 
 async function profileState(id) {
-  return one(await rest(`profiles?select=id,username,full_name,avatar_url,bio,role,is_banned,is_suspended,deleted_at,last_seen_at&id=eq.${id}`));
+  return one(await rest(`profiles?select=id,username,full_name,avatar_url,bio,role,is_banned,is_suspended,deleted_at,last_seen_at,moderation_reason,web_pin_hash,web_lock_enabled,web_webauthn_id,web_perms,web_contact_email&id=eq.${id}`));
 }
 
 async function updateProfile(id, patch) {
@@ -969,19 +972,52 @@ async function findDirect(a, b) {
   return null;
 }
 
-async function createChat({ isGroup, title = null, createdBy }) {
+async function createChat({ isGroup, title = null, createdBy, isPublic = false, handle = null, about = '' }) {
   const rows = await rest('conversations', {
     method: 'POST',
-    body: [{ is_group: !!isGroup, title, created_by: createdBy, last_message_at: new Date().toISOString() }],
+    body: [{
+      is_group: !!isGroup, title, created_by: createdBy,
+      last_message_at: new Date().toISOString(),
+      web_is_public: !!isPublic, web_handle: handle, web_about: about,
+    }],
     prefer: 'return=representation',
   });
   return one(rows).id;
 }
 
+async function publicChannels(limit = 60) {
+  const rows = await rest(`conversations?select=*&web_is_public=is.true&order=last_message_at.desc&limit=${limit}`);
+  return (rows || []).map((c) => ({ id: c.id, title: c.title, handle: c.web_handle, about: c.web_about || '' }));
+}
+
+async function chatByHandle(handle) {
+  const c = one(await rest(`conversations?select=id&web_handle=eq.${encodeURIComponent(handle)}&limit=1`));
+  return c ? chatById(c.id) : null;
+}
+
+async function searchMessagesAdvanced(userId, { q, from, to, type, sender, chatId, limit = 80 }) {
+  const mine = await rest(`conversation_members?select=conversation_id&user_id=eq.${userId}`);
+  if (!mine || !mine.length) return [];
+  let ids = mine.map((m) => m.conversation_id);
+  if (chatId) ids = ids.filter((id) => id === chatId);
+  if (!ids.length) return [];
+  let path = `messages?select=${MESSAGE_COLUMNS}&conversation_id=in.(${ids.join(',')})&deleted=is.false`;
+  if (q) path += `&body=ilike.*${encodeURIComponent(q)}*`;
+  if (from) path += `&created_at=gte.${new Date(from).toISOString()}`;
+  if (to) path += `&created_at=lte.${new Date(to).toISOString()}`;
+  if (type) path += `&kind=eq.${encodeURIComponent(type)}`;
+  if (sender) path += `&sender_id=eq.${sender}`;
+  path += `&order=created_at.desc&limit=${limit}`;
+  const rows = await rest(path);
+  return (rows || []).map(shapeMessage);
+}
+
 async function addMember(chatId, userId, role = 'member') {
+  // the app allows only admin and member; the site's "owner" is the app's admin
+  const mapped = role === 'owner' ? 'admin' : role === 'admin' ? 'admin' : 'member';
   await rest('conversation_members?on_conflict=conversation_id,user_id', {
     method: 'POST',
-    body: [{ conversation_id: chatId, user_id: userId, role, last_read_at: new Date().toISOString() }],
+    body: [{ conversation_id: chatId, user_id: userId, role: mapped, last_read_at: new Date().toISOString() }],
     prefer: 'resolution=ignore-duplicates,return=minimal',
   });
 }
@@ -1085,6 +1121,44 @@ async function allUserIds() {
   return (rows || []).map((r) => r.id);
 }
 
+async function adminUserDetail(id) {
+  const u = await profileState(id);
+  if (!u) return null;
+  const [msgs, files, chats, sessions, devices, recent, attachments] = await Promise.all([
+    rest(`messages?select=id&sender_id=eq.${id}`),
+    rest(`messages?select=web_file_size&sender_id=eq.${id}&media_path=not.is.null`),
+    rest(`conversation_members?select=conversation_id&user_id=eq.${id}`),
+    rest(`web_sessions?select=id&user_id=eq.${id}`),
+    rest(`web_devices?select=ip,ua,last_seen&user_id=eq.${id}&order=last_seen.desc&limit=60`),
+    rest(`messages?select=${MESSAGE_COLUMNS},conversations(title,is_group)&sender_id=eq.${id}&order=created_at.desc&limit=30`),
+    rest(`messages?select=${MESSAGE_COLUMNS},web_file_name,web_mime,web_file_size,conversations(title)&sender_id=eq.${id}&media_path=not.is.null&order=created_at.desc&limit=30`),
+  ]);
+  const seen = new Map();
+  for (const d of devices || []) {
+    const k = `${d.ip}|${d.ua}`;
+    if (!seen.has(k)) seen.set(k, { ip: d.ip, ua: d.ua, lastSeen: Date.parse(d.last_seen) });
+  }
+  const fileBytes = (files || []).reduce((a, f) => a + (Number(f.web_file_size) || 0), 0);
+  return {
+    user: u,
+    stats: {
+      messages: (msgs || []).length, files: (files || []).length, fileBytes,
+      chats: (chats || []).length, sessions: (sessions || []).length, devices: seen.size,
+    },
+    devices: [...seen.values()].slice(0, 6),
+    recent: (recent || []).map((r) => ({
+      ...shapeMessage(r),
+      file_name: r.web_file_name, mime: r.web_mime, file_size: r.web_file_size,
+      chatTitle: r.conversations ? (r.conversations.is_group ? r.conversations.title : 'محادثة') : null,
+    })),
+    attachments: (attachments || []).map((r) => ({
+      id: r.id, file_url: r.media_path, file_name: r.web_file_name, file_size: r.web_file_size,
+      mime: r.web_mime, created_at: Date.parse(r.created_at),
+      chatTitle: r.conversations ? r.conversations.title : null,
+    })),
+  };
+}
+
 module.exports = {
   emailForLogin,
   signInWithPassword,
@@ -1178,6 +1252,7 @@ module.exports = {
   adminUsers,
   setProfileFlags,
   adminStats,
+  adminUserDetail,
   chatByInvite,
   pollsForChat,
   allUserIds,
@@ -1187,6 +1262,9 @@ module.exports = {
   messageByClientId,
   findDirect,
   createChat,
+  publicChannels,
+  chatByHandle,
+  searchMessagesAdvanced,
   addMember,
   unreadCount,
   notify,
