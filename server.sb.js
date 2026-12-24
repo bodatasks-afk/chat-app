@@ -607,6 +607,305 @@ function startRealtime() {
   rtSocket.on('error', () => { try { rtSocket.close(); } catch (e) {} });
 }
 
+
+/* ---------------- message actions ---------------- */
+app.post('/api/messages/:id/delete', requireAuth, async (req, res, next) => {
+  try {
+    const row = await data.messageById(req.params.id);
+    if (!row) return res.status(404).json({ error: 'الرسالة مش موجودة' });
+    const chat = await data.chatById(row.chat_id);
+    const canDelete = row.sender_id === req.user.id || (chat && chat.created_by === req.user.id) || req.user.role === 'admin';
+    if (!canDelete) return res.status(403).json({ error: 'مش ممكن تحذف الرسالة دي' });
+    const updated = await data.updateMessage(row.id, { deleted: true, body: '', media_path: null });
+    const msg = await messageOut({ ...row, deleted: true, body: '', file_url: null });
+    for (const uid of await memberIds(row.chat_id)) emitTo([uid], { type: 'message-update', chatId: row.chat_id, message: msg });
+    res.json({ ok: true, message: msg });
+  } catch (e) { next(e); }
+});
+
+app.post('/api/messages/:id/forward', requireAuth, async (req, res, next) => {
+  try {
+    const m = await data.messageById(req.params.id);
+    if (!m || m.deleted) return res.status(404).json({ error: 'الرسالة مش موجودة' });
+    if (!(await isMember(m.chat_id, req.user.id))) return res.status(403).json({ error: 'مش عضو في المحادثة' });
+    let ids = Array.isArray(req.body.chatIds) ? [...new Set(req.body.chatIds)] : [];
+    const allowed = [];
+    for (const cid of ids) if (await isMember(cid, req.user.id)) allowed.push(cid);
+    if (!allowed.length) return res.status(400).json({ error: 'اختار محادثة الأول' });
+    const out = [];
+    for (const cid of allowed) {
+      const chat = await data.chatById(cid);
+      if (!chat) continue;
+      const row = await data.sendMessage({
+        chatId: cid, senderId: req.user.id, body: m.body, kind: m.type,
+        mediaPath: m.file_url, forwarded: true,
+      });
+      const msg = await messageOut(row);
+      for (const uid of await memberIds(cid)) {
+        emitTo([uid], { type: 'message', chatId: cid, message: msg });
+        if (uid !== req.user.id) notifyUser(uid, cid, msg, chat).catch(() => {});
+      }
+      out.push({ chatId: cid, message: msg });
+    }
+    res.json({ forwarded: out.length, messages: out });
+  } catch (e) { next(e); }
+});
+
+app.post('/api/messages/:id/react', requireAuth, async (req, res, next) => {
+  try {
+    const m = await data.messageById(req.params.id);
+    if (!m) return res.status(404).json({ error: 'الرسالة مش موجودة' });
+    if (!(await isMember(m.chat_id, req.user.id))) return res.status(403).json({ error: 'مش عضو' });
+    const emoji = clampStr(req.body.emoji, 8) || '👍';
+    const mine = (await data.reactionsFor(m.chat_id)).find((r) => r.message_id === m.id && r.user_id === req.user.id);
+    if (mine && mine.emoji === emoji) await data.clearReaction({ messageId: m.id, userId: req.user.id });
+    else await data.setReaction({ messageId: m.id, chatId: m.chat_id, userId: req.user.id, emoji });
+    const msg = await messageOut(m);
+    for (const uid of await memberIds(m.chat_id)) emitTo([uid], { type: 'message-update', chatId: m.chat_id, message: msg });
+    res.json({ ok: true, message: msg });
+  } catch (e) { next(e); }
+});
+
+app.post('/api/messages/:id/edit', requireAuth, async (req, res, next) => {
+  try {
+    const m = await data.messageById(req.params.id);
+    if (!m) return res.status(404).json({ error: 'الرسالة مش موجودة' });
+    if (m.sender_id !== req.user.id && req.user.role !== 'admin') return res.status(403).json({ error: 'مش ممكن تعدل الرسالة دي' });
+    const body = clampStr(req.body.body, 4000).trim();
+    if (!body) return res.status(400).json({ error: 'الرسالة فاضية' });
+    const row = await data.updateMessage(m.id, { body, edited_at: new Date().toISOString() });
+    const msg = await messageOut({ ...m, body, edited_at: Date.now() });
+    for (const uid of await memberIds(m.chat_id)) emitTo([uid], { type: 'message-update', chatId: m.chat_id, message: msg });
+    res.json({ ok: true, message: msg });
+  } catch (e) { next(e); }
+});
+
+app.post('/api/messages/:id/pin', requireAuth, async (req, res, next) => {
+  try {
+    const m = await data.messageById(req.params.id);
+    if (!m) return res.status(404).json({ error: 'الرسالة مش موجودة' });
+    if (!(await isMember(m.chat_id, req.user.id))) return res.status(403).json({ error: 'مش عضو' });
+    const pin = req.body.pinned !== false;
+    await data.updateMessage(m.id, pin ? { pinned_at: new Date().toISOString(), pinned_by: req.user.id } : { pinned_at: null, pinned_by: null });
+    const msg = await messageOut(m);
+    for (const uid of await memberIds(m.chat_id)) emitTo([uid], { type: 'message-update', chatId: m.chat_id, message: msg });
+    res.json({ ok: true });
+  } catch (e) { next(e); }
+});
+
+app.get('/api/chats/:id/pins', requireAuth, async (req, res, next) => {
+  try {
+    if (!(await isMember(req.params.id, req.user.id))) return res.status(403).json({ error: 'مش عضو' });
+    const rows = await data.pinnedMessages(req.params.id);
+    const out = [];
+    for (const r of rows) out.push(await messageOut(r));
+    res.json({ messages: out });
+  } catch (e) { next(e); }
+});
+
+/* ---------------- chat settings ---------------- */
+function flagRoute(path, patchOf) {
+  app.post(path, requireAuth, async (req, res, next) => {
+    try {
+      const chatId = req.params.id;
+      if (!(await isMember(chatId, req.user.id))) return res.status(403).json({ error: 'مش عضو' });
+      await data.setMemberFlags(chatId, req.user.id, patchOf(req.body));
+      res.json({ chat: await chatForUser(chatId, req.user.id) });
+    } catch (e) { next(e); }
+  });
+}
+flagRoute('/api/chats/:id/mute', (b) => ({ muted: !!b.muted }));
+flagRoute('/api/chats/:id/archive', (b) => ({ archived: !!b.archived }));
+flagRoute('/api/chats/:id/favorite', (b) => ({ pinned: !!b.favorite }));
+flagRoute('/api/chats/:id/notify', (b) => ({ notify_tone: String(b.notify || 'all') }));
+
+app.post('/api/chats/:id/members', requireAuth, async (req, res, next) => {
+  try {
+    const chatId = req.params.id;
+    const chat = await data.chatById(chatId);
+    if (!chat || !(await isMember(chatId, req.user.id))) return res.status(403).json({ error: 'مش عضو' });
+    if (chat.type !== 'group') return res.status(400).json({ error: 'الجروبات بس' });
+    const ids = Array.isArray(req.body.memberIds) ? req.body.memberIds : [];
+    for (const id of ids) if (await data.userById(id)) await data.addMember(chatId, id);
+    for (const uid of await memberIds(chatId)) emitTo([uid], { type: 'chat-new', chat: await chatForUser(chatId, uid) });
+    res.json({ chat: await chatForUser(chatId, req.user.id) });
+  } catch (e) { next(e); }
+});
+
+app.post('/api/chats/:id/info', requireAuth, async (req, res, next) => {
+  try {
+    const chatId = req.params.id;
+    const chat = await data.chatById(chatId);
+    if (!chat || !(await isMember(chatId, req.user.id))) return res.status(403).json({ error: 'مش عضو في المحادثة' });
+    if (chat.type !== 'group') return res.status(400).json({ error: 'ده مش جروب' });
+    const members = await data.chatMembers(chatId);
+    const mine = members.find((m) => m.user_id === req.user.id) || {};
+    if (!(mine.role === 'admin' || mine.role === 'owner' || chat.created_by === req.user.id)) return res.status(403).json({ error: 'التعديل ده للأدمن بس' });
+    const title = req.body.title !== undefined ? clampStr(req.body.title, 60).trim() : chat.title;
+    if (!title) return res.status(400).json({ error: 'اسم الجروب مطلوب' });
+    const patch = { title };
+    if (req.body.about !== undefined) patch.web_about = clampStr(req.body.about, 200).trim();
+    if (req.body.avatar !== undefined) patch.avatar_path = clampStr(req.body.avatar, 400) || null;
+    await data.updateChat(chatId, patch);
+    for (const uid of await memberIds(chatId)) emitTo([uid], { type: 'chat-update', chatId, chat: await chatForUser(chatId, uid) });
+    data.adminLog(req.user.id, 'chat-info', chatId, title).catch(() => {});
+    res.json({ chat: await chatForUser(chatId, req.user.id) });
+  } catch (e) { next(e); }
+});
+
+app.post('/api/chats/:id/leave', requireAuth, async (req, res, next) => {
+  try {
+    const chatId = req.params.id;
+    if (!(await isMember(chatId, req.user.id))) return res.status(403).json({ error: 'مش عضو' });
+    await data.removeMember(chatId, req.user.id);
+    for (const uid of await memberIds(chatId)) emitTo([uid], { type: 'chat-new', chat: await chatForUser(chatId, uid) });
+    res.json({ ok: true });
+  } catch (e) { next(e); }
+});
+
+app.post('/api/chats/:id/role', requireAuth, async (req, res, next) => {
+  try {
+    const chatId = req.params.id;
+    const chat = await data.chatById(chatId);
+    if (!chat) return res.status(404).json({ error: 'المحادثة مش موجودة' });
+    const members = await data.chatMembers(chatId);
+    const mine = members.find((m) => m.user_id === req.user.id) || {};
+    if (!(mine.role === 'owner' || chat.created_by === req.user.id || req.user.role === 'admin')) return res.status(403).json({ error: 'مش مسموح' });
+    const role = req.body.role === 'admin' ? 'admin' : 'member';
+    await data.setMemberFlags(chatId, req.body.userId, { role });
+    for (const uid of await memberIds(chatId)) emitTo([uid], { type: 'chat-update', chatId, chat: await chatForUser(chatId, uid) });
+    res.json({ ok: true });
+  } catch (e) { next(e); }
+});
+
+app.post('/api/chats/:id/kick', requireAuth, async (req, res, next) => {
+  try {
+    const chatId = req.params.id;
+    const chat = await data.chatById(chatId);
+    if (!chat) return res.status(404).json({ error: 'المحادثة مش موجودة' });
+    const members = await data.chatMembers(chatId);
+    const mine = members.find((m) => m.user_id === req.user.id) || {};
+    if (!(mine.role === 'owner' || mine.role === 'admin' || chat.created_by === req.user.id || req.user.role === 'admin')) return res.status(403).json({ error: 'مش مسموح' });
+    await data.removeMember(chatId, req.body.userId);
+    for (const uid of await memberIds(chatId)) emitTo([uid], { type: 'chat-new', chat: await chatForUser(chatId, uid) });
+    res.json({ ok: true });
+  } catch (e) { next(e); }
+});
+
+/* ---------------- search ---------------- */
+app.get('/api/search', requireAuth, async (req, res, next) => {
+  try {
+    const q = clampStr(req.query.q, 60).trim();
+    if (!q) return res.json({ messages: [], users: [] });
+    const rows = await data.searchMessages(req.user.id, q);
+    const messages = [];
+    for (const r of rows) {
+      const chat = await data.chatById(r.chat_id);
+      messages.push({ ...(await messageOut(r)), chatTitle: chat && chat.type === 'group' ? chat.title : null });
+    }
+    const users = (await data.searchUsers(q, req.user.id)).map(userPublic);
+    res.json({ messages, users });
+  } catch (e) { next(e); }
+});
+
+/* ---------------- notifications ---------------- */
+app.get('/api/notifications', requireAuth, async (req, res, next) => {
+  try {
+    const rows = await data.notificationsFor(req.user.id, 50);
+    res.json({
+      notifications: rows.map((n) => ({
+        id: n.id, user_id: n.user_id, kind: n.type, title: '', body: '',
+        chat_id: n.conversation_id, read: n.read ? 1 : 0,
+        created_at: Date.parse(n.created_at),
+      })),
+    });
+  } catch (e) { next(e); }
+});
+app.post('/api/notifications/read', requireAuth, async (req, res, next) => {
+  try {
+    await data.markNotificationsRead(req.user.id);
+    res.json({ ok: true });
+  } catch (e) { next(e); }
+});
+
+/* ---------------- reports ---------------- */
+app.post('/api/reports', requireAuth, async (req, res, next) => {
+  try {
+    const reason = clampStr(req.body.reason, 300).trim() || 'بدون سبب';
+    const r = await data.reportCreate({
+      reporterId: req.user.id,
+      messageId: req.body.messageId || null,
+      targetUserId: req.body.userId || null,
+      reason,
+    });
+    res.json({ ok: true, id: r.id });
+  } catch (e) { next(e); }
+});
+
+/* ---------------- admin ---------------- */
+app.get('/api/admin/stats', requireAuth, requireAdmin, async (req, res, next) => {
+  try {
+    const stats = await data.adminStats();
+    res.json({ ...stats, reports: stats.reports });
+  } catch (e) { next(e); }
+});
+
+app.get('/api/admin/users', requireAuth, requireAdmin, async (req, res, next) => {
+  try {
+    res.json({ users: await data.adminUsers() });
+  } catch (e) { next(e); }
+});
+
+app.post('/api/admin/users/:id/ban', requireAuth, requireAdmin, async (req, res, next) => {
+  try {
+    const banned = req.body.banned !== false;
+    await data.setProfileFlags(req.params.id, {
+      is_banned: banned,
+      moderation_reason: banned ? clampStr(req.body.reason, 200) : null,
+      moderated_at: banned ? new Date().toISOString() : null,
+    });
+    await data.adminLog(req.user.id, banned ? 'ban' : 'unban', req.params.id, clampStr(req.body.reason, 200)).catch(() => {});
+    res.json({ ok: true });
+  } catch (e) { next(e); }
+});
+
+app.post('/api/admin/users/:id/make-admin', requireAuth, requireAdmin, async (req, res, next) => {
+  try {
+    const role = req.body.role === 'admin' ? 'administrator' : 'user';
+    await data.setProfileFlags(req.params.id, { role });
+    await data.adminLog(req.user.id, 'role', req.params.id, role).catch(() => {});
+    res.json({ ok: true, role });
+  } catch (e) { next(e); }
+});
+
+app.get('/api/admin/reports', requireAuth, requireAdmin, async (req, res, next) => {
+  try {
+    res.json({ reports: await data.reportsList(100) });
+  } catch (e) { next(e); }
+});
+
+app.post('/api/admin/reports/:id', requireAuth, requireAdmin, async (req, res, next) => {
+  try {
+    await data.reportResolve(req.params.id, { status: req.body.status === 'open' ? 'open' : 'resolved', by: req.user.id });
+    res.json({ ok: true });
+  } catch (e) { next(e); }
+});
+
+app.get('/api/admin/settings', requireAuth, requireAdmin, async (req, res, next) => {
+  try {
+    res.json({ settings: await data.allSettings() });
+  } catch (e) { next(e); }
+});
+
+app.post('/api/admin/settings', requireAuth, requireAdmin, async (req, res, next) => {
+  try {
+    const body = req.body || {};
+    for (const [k, v] of Object.entries(body)) await setSetting(k, v);
+    await data.adminLog(req.user.id, 'settings', '', Object.keys(body).join(',')).catch(() => {});
+    res.json({ ok: true, settings: SETTINGS });
+  } catch (e) { next(e); }
+});
+
 /* ---------------- boot ---------------- */
 app.use(express.static(path.join(ROOT, 'public')));
 

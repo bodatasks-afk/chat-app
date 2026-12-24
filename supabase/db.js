@@ -987,6 +987,73 @@ async function notify(userId, { type = 'message', conversationId = null, message
   }).catch(() => {});
 }
 
+// ------------------------------------------------------- message + chat ops ---
+
+async function updateMessage(id, patch) {
+  const body = { ...patch };
+  const rows = await rest(`messages?id=eq.${id}`, { method: 'PATCH', body, prefer: 'return=representation' });
+  return one(rows);
+}
+
+async function pinnedMessages(chatId) {
+  const rows = await rest(`messages?select=${MESSAGE_COLUMNS}&conversation_id=eq.${chatId}&pinned_at=not.is.null&order=pinned_at.desc`);
+  return (rows || []).map(shapeMessage);
+}
+
+async function searchMessages(userId, term, limit = 40) {
+  const mine = await rest(`conversation_members?select=conversation_id&user_id=eq.${userId}`);
+  if (!mine || !mine.length) return [];
+  const ids = mine.map((m) => m.conversation_id).join(',');
+  const q = encodeURIComponent(term);
+  const rows = await rest(`messages?select=${MESSAGE_COLUMNS}&conversation_id=in.(${ids})&deleted=is.false&body=ilike.*${q}*&order=created_at.desc&limit=${limit}`);
+  return (rows || []).map(shapeMessage);
+}
+
+async function setMemberFlags(chatId, userId, patch) {
+  const rows = await rest(`conversation_members?conversation_id=eq.${chatId}&user_id=eq.${userId}`, {
+    method: 'PATCH', body: patch, prefer: 'return=representation',
+  });
+  return one(rows);
+}
+
+async function removeMember(chatId, userId) {
+  await rest(`conversation_members?conversation_id=eq.${chatId}&user_id=eq.${userId}`, {
+    method: 'DELETE', prefer: 'return=minimal',
+  });
+}
+
+async function updateChat(id, patch) {
+  const body = { ...patch };
+  const rows = await rest(`conversations?id=eq.${id}`, { method: 'PATCH', body, prefer: 'return=representation' });
+  return one(rows);
+}
+
+async function adminUsers() {
+  const rows = await rest('profiles?select=id,username,full_name,avatar_url,role,is_banned,is_suspended,created_at,last_seen_at&order=created_at.desc&limit=500');
+  return (rows || []).map((p) => ({
+    id: p.id, username: p.username, name: p.full_name, avatar: p.avatar_url,
+    role: p.role, banned: !!p.is_banned, suspended: !!p.is_suspended,
+    created_at: Date.parse(p.created_at), last_seen: p.last_seen_at ? Date.parse(p.last_seen_at) : null,
+  }));
+}
+
+async function setProfileFlags(id, patch) {
+  const body = { ...patch, updated_at: new Date().toISOString() };
+  const rows = await rest(`profiles?id=eq.${id}`, { method: 'PATCH', body, prefer: 'return=representation' });
+  return one(rows);
+}
+
+async function adminStats() {
+  const [users, chats, msgs, reports] = await Promise.all([
+    rest('profiles?select=id'), rest('conversations?select=id'),
+    rest('messages?select=id'), rest('reports?select=id&status=eq.open'),
+  ]);
+  return {
+    users: (users || []).length, chats: (chats || []).length,
+    messages: (msgs || []).length, reports: (reports || []).length,
+  };
+}
+
 module.exports = {
   emailForLogin,
   signInWithPassword,
@@ -1070,6 +1137,15 @@ module.exports = {
 
   profileState,
   updateProfile,
+  updateMessage,
+  pinnedMessages,
+  searchMessages,
+  setMemberFlags,
+  removeMember,
+  updateChat,
+  adminUsers,
+  setProfileFlags,
+  adminStats,
   register,
   searchUsers,
   messageById,
