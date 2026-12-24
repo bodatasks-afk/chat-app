@@ -1054,6 +1054,23 @@ async function adminStats() {
   };
 }
 
+async function pollsForChat(chatId) {
+  const rows = await rest(`polls?select=id,message_id,question,options,multiple,created_at&conversation_id=eq.${chatId}`);
+  const out = {};
+  for (const r of rows || []) if (r.message_id) out[r.message_id] = r;
+  return out;
+}
+
+async function chatByInvite(code) {
+  const c = one(await rest(`conversations?select=*&invite_code=eq.${encodeURIComponent(code)}&limit=1`));
+  return c ? chatById(c.id) : null;
+}
+
+async function allUserIds() {
+  const rows = await rest('profiles?select=id&deleted_at=is.null&is_banned=is.false');
+  return (rows || []).map((r) => r.id);
+}
+
 module.exports = {
   emailForLogin,
   signInWithPassword,
@@ -1146,6 +1163,9 @@ module.exports = {
   adminUsers,
   setProfileFlags,
   adminStats,
+  chatByInvite,
+  pollsForChat,
+  allUserIds,
   register,
   searchUsers,
   messageById,

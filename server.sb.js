@@ -420,8 +420,13 @@ app.get('/api/chats/:id/messages', requireAuth, async (req, res, next) => {
     const before = req.query.before ? Number(req.query.before) : 0;
     const limit = Math.min(Number(req.query.limit) || 40, 100);
     const rows = await data.messagesPage(chatId, { before: before || undefined, limit });
+    const polls = await data.pollsForChat(chatId);
     const out = [];
-    for (const r of rows) out.push(await messageOut(r));
+    for (const r of rows) {
+      const m = await messageOut(r);
+      if (polls[r.id]) m.type = 'poll';
+      out.push(m);
+    }
     res.json({ messages: out });
   } catch (e) { next(e); }
 });
@@ -906,6 +911,211 @@ app.post('/api/admin/settings', requireAuth, requireAdmin, async (req, res, next
   } catch (e) { next(e); }
 });
 
+
+/* ---------------- invites ---------------- */
+app.post('/api/chats/:id/invite', requireAuth, async (req, res, next) => {
+  try {
+    const chat = await data.chatById(req.params.id);
+    if (!chat || chat.type !== 'group') return res.status(400).json({ error: 'الجروبات بس' });
+    if (!(await isMember(req.params.id, req.user.id))) return res.status(403).json({ error: 'مش عضو' });
+    let code = chat.invite_code;
+    if (!code) {
+      code = crypto.randomBytes(6).toString('hex');
+      await data.updateChat(req.params.id, { invite_code: code });
+    }
+    res.json({ code, link: '/?join=' + code });
+  } catch (e) { next(e); }
+});
+
+app.post('/api/join', requireAuth, async (req, res, next) => {
+  try {
+    const code = clampStr(req.body.code, 40).trim();
+    const chat = await data.chatByInvite(code);
+    if (!chat) return res.status(404).json({ error: 'لينك الدعوة مش صحيح' });
+    if (!(await isMember(chat.id, req.user.id))) {
+      await data.addMember(chat.id, req.user.id);
+      for (const uid of await memberIds(chat.id)) emitTo([uid], { type: 'chat-new', chat: await chatForUser(chat.id, uid) });
+    }
+    res.json({ chat: await chatForUser(chat.id, req.user.id) });
+  } catch (e) { next(e); }
+});
+
+/* ---------------- polls ---------------- */
+app.post('/api/chats/:id/poll', requireAuth, async (req, res, next) => {
+  try {
+    const chatId = req.params.id;
+    if (!(await isMember(chatId, req.user.id))) return res.status(403).json({ error: 'مش عضو' });
+    const question = clampStr(req.body.question, 200).trim();
+    const options = (Array.isArray(req.body.options) ? req.body.options : [])
+      .map((o) => clampStr(o, 80).trim()).filter(Boolean).slice(0, 10);
+    if (!question || options.length < 2) return res.status(400).json({ error: 'اكتب سؤال واختيارين على الأقل' });
+    // the app has no poll kind, so the message is text and the poll row carries the
+    // options; the site marks it as a poll when it renders
+    const row = await data.sendMessage({ chatId, senderId: req.user.id, body: question, kind: 'text' });
+    await data.pollCreate({
+      chatId, messageId: row.id, question, options, multi: !!req.body.multi, createdBy: req.user.id,
+    });
+    const msg = { ...(await messageOut(row)), type: 'poll' };
+    for (const uid of await memberIds(chatId)) emitTo([uid], { type: 'message', chatId, message: msg });
+    res.json({ message: msg });
+  } catch (e) { next(e); }
+});
+
+app.post('/api/polls/:id/vote', requireAuth, async (req, res, next) => {
+  try {
+    const poll = await data.pollById(req.params.id);
+    if (!poll) return res.status(404).json({ error: 'الاستطلاع مش موجود' });
+    if (!(await isMember(poll.chat_id, req.user.id))) return res.status(403).json({ error: 'مش عضو' });
+    await data.pollVote({ pollId: poll.id, userId: req.user.id, opt: Number(req.body.opt) || 0 });
+    const m = await data.messageById(poll.message_id);
+    const msg = m ? await messageOut(m) : null;
+    if (msg) for (const uid of await memberIds(poll.chat_id)) emitTo([uid], { type: 'message-update', chatId: poll.chat_id, message: msg });
+    res.json({ message: msg });
+  } catch (e) { next(e); }
+});
+
+/* ---------------- scheduled sends ---------------- */
+app.post('/api/chats/:id/schedule', requireAuth, async (req, res, next) => {
+  try {
+    const chatId = req.params.id;
+    if (!(await isMember(chatId, req.user.id))) return res.status(403).json({ error: 'مش عضو' });
+    const body = clampStr(req.body.body, 4000).trim();
+    const sendAt = Number(req.body.sendAt);
+    if (!body) return res.status(400).json({ error: 'الرسالة فاضية' });
+    if (!sendAt || sendAt < nowMs() + 30000) return res.status(400).json({ error: 'اختار وقت بعد ٣٠ ثانية على الأقل' });
+    await data.scheduledCreate({ chatId, senderId: req.user.id, body, sendAt });
+    res.json({ ok: true, sendAt });
+  } catch (e) { next(e); }
+});
+
+app.get('/api/scheduled', requireAuth, async (req, res, next) => {
+  try {
+    const rows = await data.scheduledFor(req.user.id);
+    res.json({
+      scheduled: rows.map((s) => ({
+        id: s.id, chat_id: s.chat_id, sender_id: s.sender_id, body: s.body,
+        send_at: s.send_at, sent: s.sent, title: s.title, type: s.type,
+      })),
+    });
+  } catch (e) { next(e); }
+});
+
+async function dispatchScheduled() {
+  try {
+    for (const s of await data.scheduledDue(Date.now())) {
+      if (!(await isMember(s.chat_id, s.sender_id))) { await data.scheduledMark(s.id, 2); continue; }
+      const row = await data.sendMessage({ chatId: s.chat_id, senderId: s.sender_id, body: s.body, kind: 'text' });
+      await data.scheduledMark(s.id, 1);
+      const msg = await messageOut(row);
+      const chat = await data.chatById(s.chat_id);
+      for (const uid of await memberIds(s.chat_id)) {
+        emitTo([uid], { type: 'message', chatId: s.chat_id, message: msg });
+        if (uid !== s.sender_id) notifyUser(uid, s.chat_id, msg, chat).catch(() => {});
+      }
+    }
+  } catch (e) { console.error('[schedule]', e.message); }
+}
+
+/* ---------------- folders ---------------- */
+app.get('/api/folders', requireAuth, async (req, res, next) => {
+  try {
+    const rows = await data.foldersFor(req.user.id);
+    res.json({ folders: rows.map((f) => ({ id: f.id, name: f.name, emoji: f.emoji, chatIds: JSON.parse(f.chat_ids || '[]') })) });
+  } catch (e) { next(e); }
+});
+
+app.post('/api/folders', requireAuth, async (req, res, next) => {
+  try {
+    const name = clampStr(req.body.name, 40).trim();
+    if (!name) return res.status(400).json({ error: 'اكتب اسم المجلد' });
+    const f = await data.folderCreate({
+      userId: req.user.id, name, emoji: clampStr(req.body.emoji, 8),
+      chatIds: (Array.isArray(req.body.chatIds) ? req.body.chatIds : []).slice(0, 200),
+    });
+    res.json({ folder: { id: f.id, name: f.name, emoji: f.emoji, chatIds: JSON.parse(f.chat_ids || '[]') } });
+  } catch (e) { next(e); }
+});
+
+app.post('/api/folders/:id', requireAuth, async (req, res, next) => {
+  try {
+    const f = await data.folderUpdate(req.params.id, req.user.id, {
+      name: req.body.name !== undefined ? clampStr(req.body.name, 40).trim() : undefined,
+      emoji: req.body.emoji !== undefined ? clampStr(req.body.emoji, 8) : undefined,
+      chatIds: Array.isArray(req.body.chatIds) ? req.body.chatIds.slice(0, 200) : undefined,
+    });
+    if (!f) return res.status(404).json({ error: 'المجلد مش موجود' });
+    res.json({ folder: { id: f.id, name: f.name, emoji: f.emoji, chatIds: JSON.parse(f.chat_ids || '[]') } });
+  } catch (e) { next(e); }
+});
+
+app.post('/api/folders/:id/delete', requireAuth, async (req, res, next) => {
+  try {
+    await data.folderDelete(req.params.id, req.user.id);
+    res.json({ ok: true });
+  } catch (e) { next(e); }
+});
+
+/* ---------------- stories ---------------- */
+app.post('/api/stories', requireAuth, async (req, res, next) => {
+  try {
+    const url = clampStr(req.body.mediaUrl, 400);
+    if (!/^(\/uploads\/|\/storage\/|https?:\/\/)[a-z0-9._:\/-]+$/i.test(url)) return res.status(400).json({ error: 'ارفع صورة أو فيديو الأول' });
+    const s = await data.storyCreate({
+      userId: req.user.id, mediaUrl: url, caption: clampStr(req.body.caption, 200),
+      expiresAt: Date.now() + 24 * 3600 * 1000,
+    });
+    res.json({ id: s.id });
+  } catch (e) { next(e); }
+});
+
+app.get('/api/stories', requireAuth, async (req, res, next) => {
+  try {
+    const list = await data.storiesActive(req.user.id);
+    const byUser = {};
+    for (const s of list) {
+      byUser[s.user_id] = byUser[s.user_id] || { user: { id: s.user_id, name: s.name, avatar: s.avatar }, items: [] };
+      byUser[s.user_id].items.push({ id: s.id, url: s.media_url, type: s.media_type, caption: s.caption, createdAt: s.created_at, seen: !!s.seen });
+    }
+    res.json({ stories: Object.values(byUser) });
+  } catch (e) { next(e); }
+});
+
+app.post('/api/stories/:id/view', requireAuth, async (req, res, next) => {
+  try {
+    await data.storyView(req.params.id, req.user.id);
+    res.json({ ok: true });
+  } catch (e) { next(e); }
+});
+
+app.get('/api/stories/:id/views', requireAuth, async (req, res, next) => {
+  try {
+    const st = await data.storyById(req.params.id);
+    if (!st || st.user_id !== req.user.id) return res.status(403).json({ error: 'مش مسموح' });
+    const viewers = await data.storyViewers(st.id);
+    res.json({ viewers: viewers.map((v) => v.name) });
+  } catch (e) { next(e); }
+});
+
+app.post('/api/stories/:id/delete', requireAuth, async (req, res, next) => {
+  try {
+    const st = await data.storyById(req.params.id);
+    if (!st || (st.user_id !== req.user.id && req.user.role !== 'admin')) return res.status(403).json({ error: 'مش مسموح' });
+    await data.storyHide(st.id);
+    res.json({ ok: true });
+  } catch (e) { next(e); }
+});
+
+/* ---------------- broadcast ---------------- */
+app.post('/api/admin/broadcast', requireAuth, requireAdmin, async (req, res, next) => {
+  try {
+    const text = clampStr(req.body.body || req.body.message, 300).trim();
+    if (!text) return res.status(400).json({ error: 'اكتب الرسالة' });
+    const ids = await data.allUserIds();
+    for (const id of ids) await data.notify(id, { type: 'broadcast', title: text });
+    res.json({ ok: true, sent: ids.length });
+  } catch (e) { next(e); }
+});
+
 /* ---------------- boot ---------------- */
 app.use(express.static(path.join(ROOT, 'public')));
 
@@ -922,5 +1132,6 @@ app.use((err, req, res, next) => {
   server.listen(PORT, () => {
     console.log('site up on', PORT, 'settings', Object.keys(SETTINGS).length);
     startRealtime();
+    setInterval(dispatchScheduled, 20000);
   });
 })().catch((e) => { console.error('boot failed', e.message); process.exit(1); });
