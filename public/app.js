@@ -385,7 +385,7 @@
     });
     var html = list.map(function (c) {
       var lm = c.lastMessage;
-      var preview = lm ? (lm.type === 'text' ? lm.body : lm.type === 'image' ? T('صورة', 'Photo') : lm.type === 'video' ? T('فيديو', 'Video') : lm.type === 'audio' ? T('رسالة صوتية', 'Voice message') : lm.type === 'poll' ? T('استطلاع', 'Poll') : T('ملف', 'File')) : 'ابدأ المحادثة';
+      var preview = lm ? (lm.type === 'text' ? lm.body : lm.type === 'image' ? T('صورة', 'Photo') : lm.type === 'video' ? T('فيديو', 'Video') : lm.type === 'audio' ? T('رسالة صوتية', 'Voice message') : lm.type === 'poll' ? T('استطلاع', 'Poll') : lm.type === 'game' ? T('لعبة', 'Game') : T('ملف', 'File')) : 'ابدأ المحادثة';
       if (lm && lm.sender && c.type === 'group' && lm.type === 'text') preview = lm.sender.name.split(' ')[0] + ': ' + preview;
       if (lm && lm.deleted) preview = 'رسالة محذوفة';
       if (lm && !lm.deleted && lm.type === 'file') preview = ((lm.file && lm.file.name) || T('ملف', 'File')) + (lm.body ? ' — ' + lm.body : '');

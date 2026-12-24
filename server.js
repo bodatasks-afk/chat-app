@@ -193,7 +193,7 @@ async function chatForUser(chatId, userId) {
     handle: null,
     about: '',
     unread,
-    lastMessage: last ? await messageOut(last) : null,
+    lastMessage: await lastMessageOut(last),
     updatedAt: chat.last_message_at,
     createdAt: chat.created_at,
   };
@@ -1762,6 +1762,21 @@ function scoreRound(state) {
   state.endsAt = 0;
   state.reviewEndsAt = 0;
   return state;
+}
+
+/* A game is a message whose body is the game's id. The chat list must not show
+   that id as the last thing said, so the row is labelled as a game. */
+const ID_SHAPE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+async function lastMessageOut(last) {
+  if (!last) return null;
+  const out = await messageOut(last);
+  const body = String(out.body || '');
+  if (ID_SHAPE.test(body)) {
+    const g = await data.gameById(body);
+    if (g) out.type = 'game';
+  }
+  return out;
 }
 
 async function emitGame(g) {
