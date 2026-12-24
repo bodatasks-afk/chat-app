@@ -43,15 +43,46 @@ self.addEventListener('push', function (e) {
   var data = {};
   try { data = e.data ? e.data.json() : {}; } catch (err) { data = { title: 'محادثات', body: e.data ? e.data.text() : '' }; }
   var title = data.title || 'محادثات';
-  e.waitUntil(self.registration.showNotification(title, {
-    body: data.body || '',
-    icon: '/icons/icon-192.png',
-    badge: '/icons/icon-192.png',
-    dir: 'rtl',
-    lang: 'ar',
-    tag: data.chatId ? 'chat-' + data.chatId : 'app',
-    data: { chatId: data.chatId || null }
+  e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(function (list) {
+    // Tell any open tab, so the chat list and the open conversation refresh
+    // without waiting for the next poll.
+    for (var i = 0; i < list.length; i++) {
+      try { list[i].postMessage({ pushReceived: { title: title, chatId: data.chatId || null, type: data.type || null } }); } catch (err) { }
+    }
+    // The page already raises its own notification when it is in front of the
+    // person, so a push does not add a second one on top.
+    var inFront = list.some(function (c) { return c.focused && c.visibilityState === 'visible'; });
+    if (inFront) return null;
+    return self.registration.showNotification(title, {
+      body: data.body || '',
+      icon: '/icons/icon-192.png',
+      badge: '/icons/icon-192.png',
+      dir: 'rtl',
+      lang: 'ar',
+      tag: data.chatId ? 'chat-' + data.chatId : 'app',
+      data: { chatId: data.chatId || null }
+    });
   }));
+});
+// A browser can rotate a subscription on its own (for example after a long
+// idle period). Re-subscribe and hand the new one to the server.
+self.addEventListener('pushsubscriptionchange', function (e) {
+  e.waitUntil(fetch('/api/push/key').then(function (r) { return r.json(); }).then(function (j) {
+    if (!j.key) return null;
+    var key = j.key.replace(/-/g, '+').replace(/_/g, '/');
+    var raw = atob(key + '==='.slice((key.length + 3) % 4));
+    var arr = new Uint8Array(raw.length);
+    for (var i = 0; i < raw.length; i++) arr[i] = raw.charCodeAt(i);
+    return self.registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: arr });
+  }).then(function (sub) {
+    if (!sub) return null;
+    return fetch('/api/push/subscribe', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'include',
+      body: JSON.stringify(sub.toJSON())
+    });
+  }).catch(function () { }));
 });
 self.addEventListener('notificationclick', function (e) {
   e.notification.close();

@@ -2160,6 +2160,18 @@
       reloading = true;
       location.reload();
     });
+    // A push that arrives while the tab is open refreshes the list in place;
+    // a tap on a notification opens the conversation it names.
+    navigator.serviceWorker.addEventListener('message', function (ev) {
+      var d = (ev && ev.data) || {};
+      if (d.pushReceived) {
+        loadChats().catch(function () { });
+        if (S.chat && d.pushReceived.chatId && S.chat.id === d.pushReceived.chatId) {
+          openChat(S.chat.id, true).catch(function () { });
+        }
+      }
+      if (d.openChat) openChat(d.openChat).catch(function () { });
+    });
     updateNetState();
     window.addEventListener('online', function () { updateNetState(); toast('رجعت الشبكة'); loadChats().catch(function () {}); });
     window.addEventListener('offline', function () { updateNetState(); });
@@ -2260,20 +2272,31 @@
     files.forEach(function (f) { uploadAndSend(f); });
   }
 
+  /* The browser subscription: the server keeps it in web_push_subs and the
+     notification dispatcher sends to it. An existing subscription is reused
+     and re-registered, so a subscription made in an earlier visit still ends
+     up on the server after a deploy. */
   function subscribePush() {
-    if (!('serviceWorker' in navigator) || !('PushManager' in window)) return;
-    navigator.serviceWorker.register('/sw.js').then(function (reg) {
-      return api('/api/push/key').then(function (r) {
-        if (!r.key) return;
-        var key = r.key.replace(/-/g, '+').replace(/_/g, '/');
-        var raw = atob(key + '==='.slice((key.length + 3) % 4));
-        var arr = new Uint8Array(raw.length);
-        for (var i = 0; i < raw.length; i++) arr[i] = raw.charCodeAt(i);
-        return reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: arr }).then(function (sub) {
-          return api('/api/push/subscribe', { body: sub.toJSON() });
+    if (!('serviceWorker' in navigator) || !('PushManager' in window)) return Promise.resolve(null);
+    return navigator.serviceWorker.register('/sw.js').then(function (reg) {
+      return reg.pushManager.getSubscription().then(function (existing) {
+        if (existing) return existing;
+        return api('/api/push/key').then(function (r) {
+          if (!r.key) throw new Error('no vapid key');
+          var key = r.key.replace(/-/g, '+').replace(/_/g, '/');
+          var raw = atob(key + '==='.slice((key.length + 3) % 4));
+          var arr = new Uint8Array(raw.length);
+          for (var i = 0; i < raw.length; i++) arr[i] = raw.charCodeAt(i);
+          return reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: arr });
         });
+      }).then(function (sub) {
+        if (!sub) return null;
+        return api('/api/push/subscribe', { body: sub.toJSON() }).then(function () { return sub; });
       });
-    }).catch(function () { });
+    }).catch(function (e) {
+      console.warn('push subscribe failed', e);
+      return null;
+    });
   }
 
   /* ---------- التسجيل الصوتي ---------- */
