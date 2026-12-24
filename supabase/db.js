@@ -345,7 +345,7 @@ async function unblockUser(blockerId, blockedId) {
 const VIDEO_RE = /\.(mp4|webm|mov|m4v|ogv)(\?|$)/i;
 
 function shapeStory(r) {
-  const p = r.profiles || {};
+  const p = r.author || {};
   return {
     id: r.id,
     user_id: r.author_id,
@@ -376,7 +376,7 @@ async function storyCreate({ userId, mediaUrl, caption = '', expiresAt }) {
 /** The site's feed: live stories from people the viewer has not blocked, with a
  *  seen flag. */
 async function storiesActive(viewerId) {
-  const rows = await rest(`stories?select=*,profiles(full_name,avatar_url)&is_hidden=is.false&expires_at=gt.${new Date().toISOString()}&order=created_at.desc`);
+  const rows = await rest(`stories?select=*,author:profiles!stories_author_id_fkey(full_name,avatar_url)&is_hidden=is.false&expires_at=gt.${new Date().toISOString()}&order=created_at.desc`);
   const blocked = new Set(await blockedIds(viewerId));
   const list = (rows || []).filter((r) => !blocked.has(r.author_id)).map(shapeStory);
   if (!list.length) return list;
@@ -386,7 +386,7 @@ async function storiesActive(viewerId) {
 }
 
 async function storyById(id) {
-  const r = one(await rest(`stories?select=*,profiles(full_name,avatar_url)&id=eq.${id}`));
+  const r = one(await rest(`stories?select=*,author:profiles!stories_author_id_fkey(full_name,avatar_url)&id=eq.${id}`));
   return r ? shapeStory(r) : null;
 }
 
@@ -399,8 +399,8 @@ async function storyView(storyId, userId) {
 }
 
 async function storyViewers(storyId) {
-  const rows = await rest(`story_views?select=viewer_id,viewed_at,profiles(full_name)&story_id=eq.${storyId}`);
-  return (rows || []).map((r) => ({ user_id: r.viewer_id, name: r.profiles?.full_name ?? null, created_at: Date.parse(r.viewed_at) }));
+  const rows = await rest(`story_views?select=viewer_id,viewed_at,viewer:profiles!story_views_viewer_id_fkey(full_name)&story_id=eq.${storyId}`);
+  return (rows || []).map((r) => ({ user_id: r.viewer_id, name: r.viewer?.full_name ?? null, created_at: Date.parse(r.viewed_at) }));
 }
 
 /** A story is hidden, never deleted: the row is the record that it existed. */
