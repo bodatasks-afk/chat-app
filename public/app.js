@@ -1190,6 +1190,24 @@
         S.messages[idx] = Object.assign({}, S.messages[idx], { status: m.message.status });
         if (prev !== m.message.status) updateTicks(S.messages[idx]);
       }
+    } else if (m.type === 'user-update') {
+      // A name or avatar changed somewhere else: update in place, no refresh.
+      var u = m.user || {};
+      if (u.id && S.me && u.id === S.me.id) { S.me = Object.assign({}, S.me, u); }
+      (S.chats || []).forEach(function (c) {
+        if (c.other && c.other.id === u.id) c.other = Object.assign({}, c.other, u);
+        if (c.members) c.members.forEach(function (mm) { if (mm.id === u.id) Object.assign(mm, u); });
+      });
+      if (S.chat) {
+        if (S.chat.other && S.chat.other.id === u.id) S.chat.other = Object.assign({}, S.chat.other, u);
+        if (S.chat.members) S.chat.members.forEach(function (mm) { if (mm.id === u.id) Object.assign(mm, u); });
+      }
+      renderChats();
+      if (S.chat) renderMessages();
+    } else if (m.type === 'channel-post' || m.type === 'channel-sub') {
+      if (window.__openChannel === m.channelId && typeof window.__reloadChannel === 'function') window.__reloadChannel();
+    } else if (m.type === 'block-update') {
+      loadChats();
     } else if (m.type === 'chat-removed') {
       S.chats = S.chats.filter(function (c) { return c.id !== m.chatId; });
       if (S.chat && S.chat.id === m.chatId) { S.chat = null; $('#conv').classList.add('hidden'); $('#empty').classList.remove('hidden'); $('#app').classList.remove('has-conv'); }

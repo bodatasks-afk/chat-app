@@ -719,6 +719,115 @@ async function membersCached(chatId) {
   return ids;
 }
 
+/** One place that turns a database change into the event the browser expects. */
+async function relayChange(table, kind, rec, old) {
+  const row = Object.keys(rec).length ? rec : old;
+  if (!row) return;
+
+  if (table === 'messages') {
+    if (kind === 'INSERT') {
+      if (seenMessages.has(row.id)) return;
+      seenMessages.add(row.id);
+      if (seenMessages.size > 2000) seenMessages.clear();
+      const shaped = {
+        id: row.id, chat_id: row.conversation_id, sender_id: row.sender_id,
+        body: row.body, type: row.kind, file_url: row.media_path, reply_to: row.reply_to,
+        deleted: !!row.deleted, forwarded: !!row.forwarded,
+        created_at: Date.parse(row.created_at), edited_at: row.edited_at ? Date.parse(row.edited_at) : null,
+        read_at: row.read_at || {}, delivered_at: row.delivered_at || {}, delivered_to: row.delivered_to || [],
+      };
+      const msg = await messageOut(shaped);
+      for (const uid of await membersCached(row.conversation_id)) {
+        emitTo([uid], { type: 'message', chatId: row.conversation_id, message: msg });
+      }
+      return;
+    }
+    // edit, delete, pin, or a receipt landing on the row
+    const m = await data.messageById(row.id);
+    if (!m) return;
+    const msg = await messageOut(m);
+    for (const uid of await membersCached(m.chat_id)) {
+      emitTo([uid], { type: 'message-update', chatId: m.chat_id, message: msg });
+    }
+    return;
+  }
+
+  if (table === 'message_reactions') {
+    const m = await data.messageById(row.message_id);
+    if (!m) return;
+    const msg = await messageOut(m);
+    for (const uid of await membersCached(m.chat_id)) {
+      emitTo([uid], { type: 'message-update', chatId: m.chat_id, message: msg });
+    }
+    return;
+  }
+
+  if (table === 'conversations') {
+    for (const uid of await membersCached(row.id)) {
+      const view = await chatForUser(row.id, uid);
+      if (view) emitTo([uid], { type: 'chat-new', chat: view });
+    }
+    return;
+  }
+
+  if (table === 'conversation_members') {
+    const view = await chatForUser(row.conversation_id, row.user_id);
+    if (view) emitTo([row.user_id], { type: 'chat-new', chat: view });
+    return;
+  }
+
+  if (table === 'channel_posts') {
+    const subs = await data.channelSubscribers(row.channel_id);
+    for (const sub of subs) {
+      emitTo([sub.user_id], { type: 'channel-post', channelId: row.channel_id, post: {
+        id: row.id, body: row.body, createdAt: row.created_at, views: row.view_count || 0,
+      } });
+    }
+    return;
+  }
+
+  if (table === 'channel_subscribers') {
+    emitTo([row.user_id], { type: 'channel-sub', channelId: row.channel_id });
+    return;
+  }
+
+  if (table === 'stories') {
+    if (kind === 'INSERT') emitTo([...online.keys()], { type: 'story-new', storyId: row.id, authorId: row.author_id });
+    return;
+  }
+
+  if (table === 'story_views') {
+    emitTo([row.author_id].filter(Boolean), { type: 'story-view', storyId: row.story_id, viewerId: row.viewer_id });
+    return;
+  }
+
+  if (table === 'notifications') {
+    emitTo([row.user_id], { type: 'notification', notification: row });
+    return;
+  }
+
+  if (table === 'profiles') {
+    // Someone changed their name or avatar: every open page updates in place.
+    emitTo([...online.keys()], { type: 'user-update', user: userPublic({
+      id: row.id, username: row.username, name: row.full_name, avatar: row.avatar_url,
+      bio: row.bio, role: row.role, last_seen: row.last_seen_at, hide_last_seen: row.hide_last_seen,
+    }) });
+    return;
+  }
+
+  if (table === 'blocks') {
+    for (const uid of [row.blocker_id, row.blocked_id].filter(Boolean)) {
+      emitTo([uid], { type: 'block-update', userId: uid === row.blocker_id ? row.blocked_id : row.blocker_id });
+    }
+  }
+}
+
+const RT_TABLES = [
+  'messages', 'message_reactions', 'conversation_members', 'conversations',
+  'channel_posts', 'channel_subscribers', 'stories', 'story_views',
+  'notifications', 'profiles', 'blocks',
+];
+
 function startRealtime() {
   if (!process.env.SUPABASE_URL) return;
   rtSocket = new WebSocket(RT_URL);
@@ -726,7 +835,15 @@ function startRealtime() {
     rtSocket.send(JSON.stringify({
       topic: 'realtime:lamma',
       event: 'phx_join',
-      payload: { config: { postgres_changes: [{ event: 'INSERT', schema: 'public', table: 'messages' }] } },
+      payload: {
+        config: {
+          postgres_changes: RT_TABLES.flatMap((table) => ([
+            { event: 'INSERT', schema: 'public', table },
+            { event: 'UPDATE', schema: 'public', table },
+            { event: 'DELETE', schema: 'public', table },
+          ])),
+        },
+      },
       ref: String(rtRef++),
     }));
     setInterval(() => {
@@ -739,26 +856,15 @@ function startRealtime() {
     let env = null;
     try { env = JSON.parse(String(raw)); } catch (e) { return; }
     if (!env || env.event !== 'postgres_changes') return;
-    const rec = env.payload?.data?.record || env.payload?.record;
-    if (!rec || !rec.id) return;
-    if (seenMessages.has(rec.id)) return;
-    seenMessages.add(rec.id);
-    if (seenMessages.size > 2000) seenMessages.clear();
+    const d = env.payload?.data || env.payload || {};
+    const rec = d.record || {};
+    const old = d.old_record || {};
+    const table = d.table || (env.payload?.table);
     try {
-      // build the message from the change itself: no extra read before the push
-      const row = {
-        id: rec.id, chat_id: rec.conversation_id, sender_id: rec.sender_id,
-        body: rec.body, type: rec.kind, file_url: rec.media_path, reply_to: rec.reply_to,
-        deleted: !!rec.deleted, forwarded: !!rec.forwarded,
-        created_at: Date.parse(rec.created_at), edited_at: rec.edited_at ? Date.parse(rec.edited_at) : null,
-      };
-      const msg = await messageOut(row);
-      for (const uid of await membersCached(row.chat_id)) {
-        emitTo([uid], { type: 'message', chatId: row.chat_id, message: msg });
-      }
+      await relayChange(table, d.type || d.eventType || '', rec, old);
     } catch (e) { /* a relay miss must never take the server down */ }
   });
-  rtSocket.on('close', () => setTimeout(startRealtime, 3000));
+rtSocket.on('close', () => setTimeout(startRealtime, 3000));
   rtSocket.on('error', () => { try { rtSocket.close(); } catch (e) {} });
 }
 
