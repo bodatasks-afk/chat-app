@@ -218,6 +218,17 @@ async function markRead(chatId, userId) {
   });
 }
 
+/* Reading a chat on the site must also mark the messages themselves, because the
+ * app draws its ticks from messages.read_at (not from last_read_at). This calls
+ * the same logic the app uses (mark_read), with the user passed explicitly
+ * because this server talks to the database with the service role. */
+async function markMessagesRead(chatId, userId) {
+  await rest('rpc/site_mark_read', {
+    method: 'POST',
+    body: { p_cid: chatId, p_uid: userId },
+  });
+}
+
 // --------------------------------------------------------------- reactions ---
 
 async function reactionsFor(chatId) {
@@ -1208,6 +1219,7 @@ module.exports = {
   lastMessage,
   sendMessage,
   markRead,
+  markMessagesRead,
   reactionsFor,
   setReaction,
   clearReaction,

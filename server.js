@@ -500,6 +500,7 @@ app.post('/api/chats/:id/read', requireAuth, async (req, res, next) => {
     const chatId = req.params.id;
     if (!(await isMember(chatId, req.user.id))) return res.status(403).json({ error: 'مش عضو' });
     await data.markRead(chatId, req.user.id);
+    await data.markMessagesRead(chatId, req.user.id).catch(() => {});
     res.json({ ok: true });
   } catch (e) { next(e); }
 });
@@ -632,12 +633,40 @@ wss.on('connection', async (ws, req) => {
     const set = online.get(user.id);
     if (set) { set.delete(ws); if (!set.size) { online.delete(user.id); untrackWebUser(user.id); } }
   });
-  ws.on('message', (raw) => {
+  ws.on('message', async (raw) => {
     let m = null;
     try { m = JSON.parse(String(raw)); } catch (e) { return; }
-    if (m && m.type === 'ping') { try { ws.send(JSON.stringify({ type: 'pong' })); } catch (e) {} }
+    if (!m) return;
+    if (m.type === 'ping') { try { ws.send(JSON.stringify({ type: 'pong' })); } catch (e) {} return; }
+    if (m.type === 'typing' && m.chatId) {
+      const chatId = String(m.chatId);
+      try {
+        if (!(await isMember(chatId, user.id))) return;
+        const members = await data.chatMembers(chatId);
+        const others = members.map((x) => x.user_id).filter((id) => id !== user.id);
+        emitTo(others, { type: 'typing', chatId, typing: !!m.typing, name: user.name || '' });
+        if (m.typing) publishTyping(chatId, user.id);
+      } catch (e) {}
+    }
   });
 });
+
+/* Publish "typing" on the app's own Realtime topic so an app user sees a site
+ * user typing. The app listens on the private broadcast channel `typing:<id>`
+ * with payload {uid}; it clears itself on a timer, so only the start is sent. */
+async function publishTyping(chatId, uid) {
+  try {
+    await fetch(`${process.env.SUPABASE_URL}/realtime/v1/api/broadcast`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        apikey: process.env.SUPABASE_SERVICE_ROLE_KEY,
+        Authorization: `Bearer ${process.env.SUPABASE_SERVICE_ROLE_KEY}`,
+      },
+      body: JSON.stringify({ messages: [{ topic: `typing:${chatId}`, event: 'typing', payload: { uid }, private: true }] }),
+    });
+  } catch (e) { /* typing is best-effort */ }
+}
 
 function emitTo(userIds, obj) {
   const text = JSON.stringify(obj);
