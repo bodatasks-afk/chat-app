@@ -724,6 +724,14 @@ async function relayChange(table, kind, rec, old) {
   const row = Object.keys(rec).length ? rec : old;
   if (!row) return;
 
+  if (table === 'games') {
+    // A game row is a card both surfaces draw and an invitation that can be
+    // accepted from either side, so every change goes to the conversation.
+    const g = await data.gameById(row.id);
+    if (g) await emitGame(g);
+    return;
+  }
+
   if (table === 'messages') {
     if (kind === 'INSERT') {
       if (seenMessages.has(row.id)) return;
@@ -825,7 +833,7 @@ async function relayChange(table, kind, rec, old) {
 const RT_TABLES = [
   'messages', 'message_reactions', 'conversation_members', 'conversations',
   'channel_posts', 'channel_subscribers', 'stories', 'story_views',
-  'notifications', 'profiles', 'blocks',
+  'notifications', 'profiles', 'blocks', 'games',
 ];
 
 function startRealtime() {
@@ -1772,6 +1780,30 @@ app.post('/api/chats/:id/games', requireAuth, async (req, res, next) => {
     for (const uid of await memberIds(chatId)) emitTo([uid], { type: 'message', chatId, message: msg });
     await emitGame(g);
     res.json({ game: g, message: msg });
+  } catch (e) { next(e); }
+});
+
+app.post('/api/games/:id/accept', requireAuth, async (req, res, next) => {
+  try {
+    const g = await data.gameById(req.params.id);
+    if (!g) return res.status(404).json({ error: 'اللعبة مش موجودة' });
+    if (!(await isMember(g.chatId, req.user.id))) return res.status(403).json({ error: 'مش عضو' });
+    await data.gameAccept(g.id, req.user.id);
+    const fresh = await data.gameById(g.id);
+    await emitGame(fresh);
+    res.json({ game: fresh });
+  } catch (e) { next(e); }
+});
+
+app.post('/api/games/:id/decline', requireAuth, async (req, res, next) => {
+  try {
+    const g = await data.gameById(req.params.id);
+    if (!g) return res.status(404).json({ error: 'اللعبة مش موجودة' });
+    if (!(await isMember(g.chatId, req.user.id))) return res.status(403).json({ error: 'مش عضو' });
+    await data.gameDecline(g.id, req.user.id);
+    const fresh = await data.gameById(g.id);
+    await emitGame(fresh);
+    res.json({ game: fresh });
   } catch (e) { next(e); }
 });
 

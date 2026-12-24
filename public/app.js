@@ -556,10 +556,44 @@
     return p ? (p.symbol || '') : '';
   }
 
+  /* An invitation: who asked whom, with accept and decline for the person who
+     was asked. Nothing is written until one of them answers. */
+  function gameInviteHTML(g) {
+    var st = g.state || {};
+    var me = S.me && S.me.id;
+    var from = st.invitedBy || g.createdBy;
+    var mine = from === me;
+    var who = playerName(g, from) || T('حد', 'Someone');
+    var title = gameTitle(g.kind);
+    var sub = mine
+      ? T('مستني رد ' + (playerName(g, (st.players || []).map(function (p) { return p.id; }).filter(function (id) { return id !== me; })[0]) || 'الطرف التاني'), 'Waiting for an answer')
+      : (T('دعاك لـ', 'Invited you to') + ' ' + title);
+    return '<div class="gcard gcard--invite" data-game="' + esc(g.id) + '">' +
+      '<span class="gcard__tile">' + (g.kind === 'xo' ? GI.x + GI.o : GI.pen) + '</span>' +
+      '<span class="gcard__body"><b>' + esc(mine ? title : who + ' ' + sub) + '</b>' +
+      '<small>' + esc(mine ? sub : title) + '</small></span>' +
+      (mine ? '' : '<span class="gcard__actions">' +
+        '<button class="btn btn--brand btn--sm" data-accept="' + esc(g.id) + '">' + T('أقبل', 'Accept') + '</button>' +
+        '<button class="btn btn--ghost btn--sm" data-decline="' + esc(g.id) + '">' + T('أرفض', 'Decline') + '</button>' +
+        '</span>') +
+      '</div>';
+  }
+
   function gameCardHTML(m) {
     var g = gameState(String(m.body));
     var kind = g ? g.kind : 'xo';
     var st = (g && g.state) || {};
+    if (g && st.status === 'waiting') return gameInviteHTML(g);
+    if (g && st.status === 'declined') {
+      return '<div class="gcard gcard--muted" data-game="' + esc(g.id) + '">' +
+        '<span class="gcard__tile">' + (kind === 'xo' ? GI.x + GI.o : GI.pen) + '</span>' +
+        '<span class="gcard__body"><b>' + esc(gameTitle(kind)) + '</b><small>' + T('الدعوة اترفضت', 'Invitation declined') + '</small></span></div>';
+    }
+    if (g && st.status === 'expired') {
+      return '<div class="gcard gcard--muted" data-game="' + esc(g.id) + '">' +
+        '<span class="gcard__tile">' + (kind === 'xo' ? GI.x + GI.o : GI.pen) + '</span>' +
+        '<span class="gcard__body"><b>' + esc(gameTitle(kind)) + '</b><small>' + T('الدعوة انتهت من غير رد', 'Invitation expired') + '</small></span></div>';
+    }
     var sub = T('اضغط للعب', 'Tap to play');
     var live = false;
     if (g) {
@@ -1156,10 +1190,21 @@
       }
     } else if (m.type === 'game') {
       S.games = S.games || {};
+      var before = S.games[m.game.id];
       S.games[m.game.id] = m.game;
       if (S.chat && S.chat.id === m.chatId) {
         renderMessages();
         if (S.gvGame === m.game.id) openGame(m.game.id);
+      }
+      // The other side accepted: the board opens here by itself, without a
+      // refresh and without anyone tapping the card.
+      var gst = (m.game.state || {});
+      var meId = S.me && S.me.id;
+      var inGame = (gst.players || []).some(function (p) { return p.id === meId; });
+      var started = gst.status === 'playing' || gst.status === 'answering';
+      var wasWaiting = !before || ((before.state || {}).status === 'waiting');
+      if (started && inGame && wasWaiting && S.gvGame !== m.game.id) {
+        openGame(m.game.id);
       }
     } else if (m.type === 'receipts') {
       // Someone read the chat: my own messages up to that moment are read now,
@@ -2526,8 +2571,36 @@
         api('/api/messages/' + parts[0] + '/react', { body: { emoji: parts[1] } }).then(function (r) { replaceMessage(r.message); });
         return;
       }
+      var accept = e.target.closest('[data-accept]');
+      if (accept) {
+        e.stopPropagation();
+        var aid = String(accept.getAttribute('data-accept'));
+        accept.disabled = true;
+        api('/api/games/' + aid + '/accept', { body: {} }).then(function (r) {
+          S.games[aid] = r.game;
+          renderMessages();
+          openGame(aid);
+        }).catch(function (err) { accept.disabled = false; toast(err.message); });
+        return;
+      }
+      var decline = e.target.closest('[data-decline]');
+      if (decline) {
+        e.stopPropagation();
+        var did = String(decline.getAttribute('data-decline'));
+        api('/api/games/' + did + '/decline', { body: {} }).then(function (r) {
+          S.games[did] = r.game;
+          renderMessages();
+        }).catch(function (err) { toast(err.message); });
+        return;
+      }
       var gcard = e.target.closest('[data-game]');
-      if (gcard) { openGame(String(gcard.getAttribute('data-game'))); return; }
+      if (gcard) {
+        var gidTap = String(gcard.getAttribute('data-game'));
+        var gs = gameState(gidTap);
+        if (gs && gs.state && gs.state.status === 'waiting') { toast(T('الدعوة مستنية رد', 'Waiting for an answer')); return; }
+        openGame(gidTap);
+        return;
+      }
       var vote = e.target.closest('[data-vote]');
       if (vote) {
         var vp = vote.getAttribute('data-vote').split(':');

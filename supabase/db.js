@@ -821,6 +821,16 @@ function shapeGame(r) {
   };
 }
 
+/** Accept or decline a game invitation: the rules and the state live in the
+ *  database functions, the same ones the app calls. */
+async function gameAccept(gameId, userId) {
+  await rest('rpc/site_game_join', { method: 'POST', body: { p_game: gameId, p_uid: userId } });
+}
+
+async function gameDecline(gameId, userId) {
+  await rest('rpc/site_game_decline', { method: 'POST', body: { p_game: gameId, p_uid: userId } });
+}
+
 async function gameCreate({ chatId, kind, state = {}, createdBy }) {
   const rows = await rest('games', {
     method: 'POST',
@@ -1400,6 +1410,8 @@ module.exports = {
   pollVote,
 
   gameCreate,
+  gameAccept,
+  gameDecline,
   gameById,
   gameSaveState,
 
