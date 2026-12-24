@@ -1093,32 +1093,44 @@ async function setProfileFlags(id, patch) {
   return one(rows);
 }
 
+async function countOf(path) {
+  const res = await fetch(`${SUPABASE_URL}/rest/v1/${path}`, {
+    method: 'HEAD',
+    headers: { apikey: SERVICE_KEY, Authorization: `Bearer ${SERVICE_KEY}`, Prefer: 'count=exact' },
+  });
+  const range = res.headers.get('content-range') || '';
+  const n = Number(range.split('/')[1]);
+  return Number.isFinite(n) ? n : 0;
+}
+
 async function adminStats() {
-  const [users, chats, msgs, reports] = await Promise.all([
-    rest('profiles?select=id'), rest('conversations?select=id'),
-    rest('messages?select=id'), rest('reports?select=id&status=eq.open'),
+  const day = 24 * 3600 * 1000;
+  const now = Date.now();
+  const since = (ms) => new Date(ms).toISOString();
+  const [users, banned, activeToday, newToday, messages, messagesToday, chats, groups, fileRows, reports] = await Promise.all([
+    countOf('profiles?select=id'),
+    countOf('profiles?select=id&is_banned=is.true'),
+    countOf(`profiles?select=id&last_seen_at=gt.${since(now - day)}`),
+    countOf(`profiles?select=id&created_at=gt.${since(now - day)}`),
+    countOf('messages?select=id'),
+    countOf(`messages?select=id&created_at=gt.${since(now - day)}`),
+    countOf('conversations?select=id'),
+    countOf('conversations?select=id&is_group=is.true'),
+    rest('messages?select=web_file_size&media_path=not.is.null'),
+    countOf('reports?select=id&status=eq.open'),
   ]);
+  const last7 = [];
+  for (let i = 6; i >= 0; i--) {
+    const from = now - (i + 1) * day;
+    const to = now - i * day;
+    const c = await countOf(`messages?select=id&created_at=gte.${since(from)}&created_at=lt.${since(to)}`);
+    last7.push({ d: new Date(to).toISOString().slice(0, 10), c });
+  }
   return {
-    users: (users || []).length, chats: (chats || []).length,
-    messages: (msgs || []).length, reports: (reports || []).length,
+    users, banned, online: 0, activeToday, newToday, messages, messagesToday, chats, groups,
+    files: { c: (fileRows || []).length, s: (fileRows || []).reduce((a, f) => a + (Number(f.web_file_size) || 0), 0) },
+    reports, last7,
   };
-}
-
-async function pollsForChat(chatId) {
-  const rows = await rest(`polls?select=id,message_id,question,options,multiple,created_at&conversation_id=eq.${chatId}`);
-  const out = {};
-  for (const r of rows || []) if (r.message_id) out[r.message_id] = r;
-  return out;
-}
-
-async function chatByInvite(code) {
-  const c = one(await rest(`conversations?select=*&invite_code=eq.${encodeURIComponent(code)}&limit=1`));
-  return c ? chatById(c.id) : null;
-}
-
-async function allUserIds() {
-  const rows = await rest('profiles?select=id&deleted_at=is.null&is_banned=is.false');
-  return (rows || []).map((r) => r.id);
 }
 
 async function adminUserDetail(id) {
@@ -1147,8 +1159,7 @@ async function adminUserDetail(id) {
     },
     devices: [...seen.values()].slice(0, 6),
     recent: (recent || []).map((r) => ({
-      ...shapeMessage(r),
-      file_name: r.web_file_name, mime: r.web_mime, file_size: r.web_file_size,
+      ...shapeMessage(r), file_name: r.web_file_name, mime: r.web_mime, file_size: r.web_file_size,
       chatTitle: r.conversations ? (r.conversations.is_group ? r.conversations.title : 'محادثة') : null,
     })),
     attachments: (attachments || []).map((r) => ({
@@ -1157,6 +1168,28 @@ async function adminUserDetail(id) {
       chatTitle: r.conversations ? r.conversations.title : null,
     })),
   };
+}
+
+async function gamesForChat(chatId) {
+  const rows = await rest(`games?select=id&conversation_id=eq.${chatId}`);
+  return new Set((rows || []).map((r) => r.id));
+}
+
+async function pollsForChat(chatId) {
+  const rows = await rest(`polls?select=id,message_id,question,options,multiple,created_at&conversation_id=eq.${chatId}`);
+  const out = {};
+  for (const r of rows || []) if (r.message_id) out[r.message_id] = r;
+  return out;
+}
+
+async function chatByInvite(code) {
+  const c = one(await rest(`conversations?select=id&invite_code=eq.${encodeURIComponent(code)}&limit=1`));
+  return c ? chatById(c.id) : null;
+}
+
+async function allUserIds() {
+  const rows = await rest('profiles?select=id&deleted_at=is.null&is_banned=is.false');
+  return (rows || []).map((r) => r.id);
 }
 
 module.exports = {
@@ -1255,6 +1288,7 @@ module.exports = {
   adminUserDetail,
   chatByInvite,
   pollsForChat,
+  gamesForChat,
   allUserIds,
   register,
   searchUsers,

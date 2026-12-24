@@ -425,10 +425,12 @@ app.get('/api/chats/:id/messages', requireAuth, async (req, res, next) => {
     const limit = Math.min(Number(req.query.limit) || 40, 100);
     const rows = await data.messagesPage(chatId, { before: before || undefined, limit });
     const polls = await data.pollsForChat(chatId);
+    const games = await data.gamesForChat(chatId);
     const out = [];
     for (const r of rows) {
       const m = await messageOut(r);
       if (polls[r.id]) m.type = 'poll';
+      else if (games.has(String(r.body || ''))) m.type = 'game';
       out.push(m);
     }
     res.json({ messages: out });
@@ -708,7 +710,7 @@ app.get('/api/chats/:id/pins', requireAuth, async (req, res, next) => {
     const rows = await data.pinnedMessages(req.params.id);
     const out = [];
     for (const r of rows) out.push(await messageOut(r));
-    res.json({ messages: out });
+    res.json({ pins: out, messages: out });
   } catch (e) { next(e); }
 });
 
@@ -1430,7 +1432,7 @@ app.post('/api/chats/:id/games', requireAuth, async (req, res, next) => {
     const state = newGameState(kind, req.user.id, req.user.name);
     const g = await data.gameCreate({ chatId, kind, state, createdBy: req.user.id });
     const row = await data.sendMessage({ chatId, senderId: req.user.id, body: g.id, kind: 'text' });
-    const msg = await messageOut(row);
+    const msg = { ...(await messageOut(row)), type: 'game' };
     for (const uid of await memberIds(chatId)) emitTo([uid], { type: 'message', chatId, message: msg });
     await emitGame(g);
     res.json({ game: g, message: msg });
