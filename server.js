@@ -1717,48 +1717,82 @@ app.get('/api/search/advanced', requireAuth, async (req, res, next) => {
 });
 
 /* ---------------- channels ---------------- */
+/* Channels use the app's model: a channel row, its admins and subscribers, and
+ * posts. The site reads and writes those tables, so a channel exists on both
+ * surfaces instead of being a private conversation on the web only. */
+async function channelView(c, viewerId) {
+  const [subs, admins] = await Promise.all([data.channelSubscribers(c.id), data.channelAdmins(c.id)]);
+  return {
+    id: c.id,
+    title: c.name,
+    handle: c.username || '',
+    about: c.description || '',
+    members: subs.length,
+    joined: subs.some((x) => x.user_id === viewerId),
+    admin: admins.some((x) => x.user_id === viewerId) || c.owner_id === viewerId,
+    ownerId: c.owner_id,
+    createdAt: c.created_at,
+  };
+}
+
 app.get('/api/channels', requireAuth, async (req, res, next) => {
   try {
-    const list = await data.publicChannels(60);
+    const list = await data.channelsList(60);
     const channels = [];
-    for (const c of list) {
-      channels.push({
-        id: c.id, title: c.title, handle: c.handle, about: c.about,
-        members: (await memberIds(c.id)).length,
-        joined: await isMember(c.id, req.user.id),
-      });
-    }
+    for (const c of list) channels.push(await channelView(c, req.user.id));
     res.json({ channels });
   } catch (e) { next(e); }
 });
 
 app.post('/api/channels', requireAuth, async (req, res, next) => {
   try {
-    const title = clampStr(req.body.title, 60).trim();
-    let handle = clampStr(req.body.handle, 30).trim().toLowerCase().replace(/[^a-z0-9_]/g, '');
-    if (!title) return res.status(400).json({ error: 'اسم القناة مطلوب' });
-    if (!handle) handle = 'ch' + crypto.randomBytes(3).toString('hex');
-    if (await data.chatByHandle(handle)) return res.status(409).json({ error: 'الاسم ده محجوز' });
-    const id = await data.createChat({
-      isGroup: true, title, createdBy: req.user.id,
-      isPublic: true, handle, about: clampStr(req.body.about, 200),
+    const name = clampStr(req.body.title, 60).trim();
+    let username = clampStr(req.body.handle, 30).trim().toLowerCase().replace(/[^a-z0-9_]/g, '');
+    if (!name) return res.status(400).json({ error: 'اسم القناة مطلوب' });
+    if (username && (await data.channelByUsername(username))) return res.status(409).json({ error: 'الاسم ده محجوز' });
+    const c = await data.channelCreate({
+      ownerId: req.user.id, name, description: clampStr(req.body.about, 200), username: username || null,
     });
-    await data.addMember(id, req.user.id, 'owner');
-    res.json({ chat: await chatForUser(id, req.user.id) });
+    await data.channelMakeAdmin(c.id, req.user.id);
+    await data.channelSubscribe(c.id, req.user.id);
+    res.json({ channel: await channelView(c, req.user.id) });
+  } catch (e) { next(e); }
+});
+
+app.get('/api/channels/:id/posts', requireAuth, async (req, res, next) => {
+  try {
+    const c = await data.channelById(req.params.id);
+    if (!c) return res.status(404).json({ error: 'القناة مش موجودة' });
+    const posts = (await data.channelPosts(c.id, 100)).map((p) => ({
+      id: p.id, body: p.body, createdAt: p.created_at, views: p.view_count || 0,
+    }));
+    res.json({ channel: await channelView(c, req.user.id), posts });
+  } catch (e) { next(e); }
+});
+
+app.post('/api/channels/:id/posts', requireAuth, async (req, res, next) => {
+  try {
+    const c = await data.channelById(req.params.id);
+    if (!c) return res.status(404).json({ error: 'القناة مش موجودة' });
+    const admins = await data.channelAdmins(c.id);
+    const canPost = c.owner_id === req.user.id || admins.some((x) => x.user_id === req.user.id) || req.user.role === 'admin';
+    if (!canPost) return res.status(403).json({ error: 'النشر للإدارة بس' });
+    const body = clampStr(req.body.body, 4000).trim();
+    if (!body) return res.status(400).json({ error: 'اكتب حاجة الأول' });
+    const post = await data.channelAddPost(c.id, body);
+    res.json({ post: { id: post.id, body: post.body, createdAt: post.created_at, views: 0 } });
   } catch (e) { next(e); }
 });
 
 app.post('/api/channels/:id/join', requireAuth, async (req, res, next) => {
   try {
-    const chat = await data.chatById(req.params.id);
-    if (!chat || chat.type !== 'channel') return res.status(404).json({ error: 'القناة مش موجودة' });
-    if (!(await isMember(chat.id, req.user.id))) {
-      await data.addMember(chat.id, req.user.id);
-      for (const uid of await memberIds(chat.id)) emitTo([uid], { type: 'chat-new', chat: await chatForUser(chat.id, uid) });
-    }
-    res.json({ chat: await chatForUser(chat.id, req.user.id) });
+    const c = await data.channelById(req.params.id);
+    if (!c) return res.status(404).json({ error: 'القناة مش موجودة' });
+    await data.channelSubscribe(c.id, req.user.id);
+    res.json({ channel: await channelView(c, req.user.id) });
   } catch (e) { next(e); }
 });
+
 
 /* ---------------- app lock (PIN / WebAuthn) ---------------- */
 app.get('/api/me/lock', requireAuth, async (req, res, next) => {

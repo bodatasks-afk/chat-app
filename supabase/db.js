@@ -229,6 +229,63 @@ async function markMessagesRead(chatId, userId) {
   });
 }
 
+// ----------------------------------------------------------------- channels ---
+// The app owns the channel model: channels + channel_posts + channel_admins +
+// channel_subscribers. The site reads and writes those same tables so a channel
+// made on one surface exists on the other.
+
+async function channelsList(limit = 60) {
+  return rest(`channels?select=id,owner_id,name,description,username,created_at,is_hidden&is_hidden=is.false&order=created_at.desc&limit=${limit}`);
+}
+
+async function channelById(id) {
+  return one(await rest(`channels?select=*&id=eq.${id}`));
+}
+
+async function channelByUsername(username) {
+  return one(await rest(`channels?select=*&username=eq.${encodeURIComponent(username)}`));
+}
+
+async function channelSubscribers(channelId) {
+  return rest(`channel_subscribers?select=user_id&channel_id=eq.${channelId}`);
+}
+
+async function channelAdmins(channelId) {
+  return rest(`channel_admins?select=user_id&channel_id=eq.${channelId}`);
+}
+
+async function channelSubscribe(channelId, userId) {
+  await rest('channel_subscribers?on_conflict=channel_id,user_id', {
+    method: 'POST', body: [{ channel_id: channelId, user_id: userId }], prefer: 'resolution=merge-duplicates,return=minimal',
+  });
+}
+
+async function channelMakeAdmin(channelId, userId) {
+  await rest('channel_admins?on_conflict=channel_id,user_id', {
+    method: 'POST', body: [{ channel_id: channelId, user_id: userId }], prefer: 'resolution=merge-duplicates,return=minimal',
+  });
+}
+
+async function channelCreate({ ownerId, name, description, username }) {
+  const rows = await rest('channels', {
+    method: 'POST',
+    body: { owner_id: ownerId, name, description: description || '', username: username || null },
+    prefer: 'return=representation',
+  });
+  return one(rows);
+}
+
+async function channelPosts(channelId, limit = 100) {
+  return rest(`channel_posts?select=*&channel_id=eq.${channelId}&order=created_at.desc&limit=${limit}`);
+}
+
+async function channelAddPost(channelId, body) {
+  const rows = await rest('channel_posts', {
+    method: 'POST', body: { channel_id: channelId, body }, prefer: 'return=representation',
+  });
+  return one(rows);
+}
+
 // --------------------------------------------------------------- reactions ---
 
 async function reactionsFor(chatId) {
@@ -1219,6 +1276,16 @@ module.exports = {
   lastMessage,
   sendMessage,
   markRead,
+  channelsList,
+  channelById,
+  channelByUsername,
+  channelSubscribers,
+  channelAdmins,
+  channelSubscribe,
+  channelMakeAdmin,
+  channelCreate,
+  channelPosts,
+  channelAddPost,
   markMessagesRead,
   reactionsFor,
   setReaction,

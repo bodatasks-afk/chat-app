@@ -3042,32 +3042,49 @@
   }
 
   /* ---------- القنوات ---------- */
+  function channelPostsView(id) {
+    api('/api/channels/' + id + '/posts').then(function (r) {
+      var ch = r.channel, posts = r.posts || [];
+      openSheet('<h3>' + esc(ch.title) + '</h3>' +
+        '<div class="pick__user" style="margin-bottom:8px">@' + esc(ch.handle) + ' • ' + ch.members + ' مشترك' +
+          (ch.about ? ' • ' + esc(ch.about) : '') + '</div>' +
+        (ch.joined ? '' : '<button class="btn btn--brand btn--block" id="ch-join" style="margin-bottom:8px">اشترك</button>') +
+        (posts.length ? posts.map(function (p) {
+          return '<div class="card" style="margin:8px 0"><div style="font-size:14px;white-space:pre-wrap">' + esc(p.body) + '</div>' +
+            '<div class="pick__user" style="margin-top:6px">' + new Date(p.createdAt).toLocaleString('ar-EG') + ' • ' + (p.views || 0) + ' مشاهدة</div></div>';
+        }).join('') : '<p style="color:var(--muted);font-size:13px">مفيش منشورات لسه</p>') +
+        (ch.admin ? '<label class="field" style="margin-top:8px"><span>منشور جديد</span><textarea class="ta" id="ch-post" style="min-height:70px"></textarea></label>' +
+          '<button class="btn btn--brand btn--block" id="ch-send" style="margin-top:8px">نشر</button>' : ''));
+      var join = $('#ch-join');
+      if (join) join.onclick = function () {
+        api('/api/channels/' + id + '/join', { body: {} }).then(function () { closeSheet(); toast('اشتركت'); });
+      };
+      var send = $('#ch-send');
+      if (send) send.onclick = function () {
+        var v = $('#ch-post').value.trim(); if (!v) return;
+        api('/api/channels/' + id + '/posts', { body: { body: v } }).then(function () { closeSheet(); toast('اتنشر'); });
+      };
+    });
+  }
+
   function channelsSheet() {
     api('/api/channels').then(function (r) {
       openSheet('<h3>القنوات العامة</h3>' +
         (r.channels.length ? r.channels.map(function (c) {
           return '<div class="member-row"><div style="flex:1"><div class="pick__name">' + esc(c.title) + '</div>' +
             '<div class="pick__user">@' + esc(c.handle) + ' • ' + c.members + ' مشترك</div></div>' +
-            (c.joined ? '<button class="btn btn--ghost btn--sm" data-opench="' + c.id + '">فتح</button>'
-              : '<button class="btn btn--brand btn--sm" data-joinch="' + c.id + '">اشترك</button>') + '</div>';
+            '<button class="btn btn--ghost btn--sm" data-opench="' + c.id + '">فتح</button></div>';
         }).join('') : '<p style="color:var(--muted);font-size:13px">مفيش قنوات لسه</p>') +
         '<div class="sep"></div>' +
         '<label class="field"><span>اسم قناة جديدة</span><input id="ch-title" type="text" placeholder="مثال: أخبار التطبيق"></label>' +
         '<label class="field" style="margin-top:8px"><span>المعرف (إنجليزي)</span><input id="ch-handle" type="text" placeholder="app_news"></label>' +
         '<button class="btn btn--brand btn--block" id="ch-create" style="margin-top:10px">إنشاء قناة</button>');
-      $$('#sheet-panel [data-joinch]').forEach(function (b) {
-        b.onclick = function () {
-          api('/api/channels/' + b.getAttribute('data-joinch') + '/join', { body: {} }).then(function (r) {
-            closeSheet(); loadChats().then(function () { openChat(r.chat.id); });
-          });
-        };
-      });
       $$('#sheet-panel [data-opench]').forEach(function (b) {
-        b.onclick = function () { closeSheet(); openChat(b.getAttribute('data-opench')); };
+        b.onclick = function () { channelPostsView(b.getAttribute('data-opench')); };
       });
       $('#ch-create').onclick = function () {
         api('/api/channels', { body: { title: $('#ch-title').value, handle: $('#ch-handle').value } })
-          .then(function (r) { closeSheet(); loadChats().then(function () { openChat(r.chat.id); }); })
+          .then(function (r) { channelPostsView(r.channel.id); })
           .catch(function (e) { toast(e.message); });
       };
     });
