@@ -876,6 +876,19 @@ async function purgeUser(userId) {
 
 /** The live state of one account: role, ban, suspension, deletion. Read on every
  *  request so a change made in the app applies here immediately. */
+async function setPassword(id, password) {
+  const res = await fetch(`${SUPABASE_URL}/auth/v1/admin/users/${id}`, {
+    method: 'PUT',
+    headers: { apikey: SERVICE_KEY, Authorization: `Bearer ${SERVICE_KEY}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ password }),
+  });
+  if (!res.ok) {
+    const t = await res.text().catch(() => '');
+    throw new Error(`set password failed ${res.status} ${t.slice(0, 160)}`);
+  }
+  return true;
+}
+
 async function profileState(id) {
   return one(await rest(`profiles?select=id,username,full_name,avatar_url,bio,role,is_banned,is_suspended,deleted_at,last_seen_at&id=eq.${id}`));
 }
@@ -1154,6 +1167,7 @@ module.exports = {
   adminLogList,
 
   profileState,
+  setPassword,
   updateProfile,
   updateMessage,
   pinnedMessages,

@@ -1178,6 +1178,98 @@ app.get('/uploads/:name', async (req, res, next) => {
   } catch (e) { next(e); }
 });
 
+
+/* ---------------- small remaining pages ---------------- */
+app.get('/healthz', (req, res) => res.json({ ok: true, store: 'supabase', up: Math.round(process.uptime()) }));
+
+app.get('/api/pages', (req, res) => res.json({
+  terms: getSetting('terms'), privacy: getSetting('privacy'), maintenance: getSetting('maintenance') === '1',
+}));
+
+app.get('/api/blocks', requireAuth, async (req, res, next) => {
+  try {
+    res.json({ blocked: (await data.blockedUsers(req.user.id)).map(userPublic) });
+  } catch (e) { next(e); }
+});
+
+app.post('/api/me/status', requireAuth, async (req, res, next) => {
+  try {
+    const about = clampStr(req.body.about, 120);
+    await data.updateProfile(req.user.id, { bio: about });
+    invalidateUser(req.user.id);
+    const u = userPublic(await getUser(req.user.id));
+    emitTo([req.user.id], { type: 'user', user: u });
+    res.json({ user: u });
+  } catch (e) { next(e); }
+});
+
+app.post('/api/me/password', requireAuth, async (req, res, next) => {
+  try {
+    const oldPass = String(req.body.oldPassword || '');
+    const newPass = String(req.body.newPassword || '');
+    if (newPass.length < 6) return res.status(400).json({ error: 'الباسورد الجديد لازم ٦ حروف على الأقل' });
+    const email = await data.emailForLogin(req.user.username);
+    const ok = await data.signInWithPassword(email, oldPass);
+    if (!ok) return res.status(400).json({ error: 'الباسورد القديم غلط' });
+    await data.setPassword(req.user.id, newPass);
+    res.json({ ok: true });
+  } catch (e) { next(e); }
+});
+
+app.post('/api/chats/:id/disappear', requireAuth, async (req, res, next) => {
+  try {
+    const chatId = req.params.id;
+    const chat = await data.chatById(chatId);
+    if (!chat || !(await isMember(chatId, req.user.id))) return res.status(403).json({ error: 'مش عضو' });
+    const secs = Math.max(0, Math.min(Number(req.body.seconds) || 0, 7 * 24 * 3600));
+    await data.updateChat(chatId, { disappear_seconds: secs });
+    for (const uid of await memberIds(chatId)) emitTo([uid], { type: 'chat-update', chatId, chat: await chatForUser(chatId, uid) });
+    res.json({ chat: await chatForUser(chatId, req.user.id) });
+  } catch (e) { next(e); }
+});
+
+app.get('/api/chats/:id/export', requireAuth, async (req, res, next) => {
+  try {
+    const chatId = req.params.id;
+    if (!(await isMember(chatId, req.user.id))) return res.status(403).json({ error: 'مش عضو' });
+    const rows = await data.messagesPage(chatId, { limit: 100 });
+    const out = [];
+    for (const r of rows) out.push(await messageOut(r));
+    res.setHeader('Content-Disposition', `attachment; filename="chat-${chatId}.json"`);
+    res.json({ chat: await chatForUser(chatId, req.user.id), messages: out });
+  } catch (e) { next(e); }
+});
+
+/* push: the browser subscription and the app token are stored; delivery is the
+   same web-push/FCM path the site already used and is not changed here */
+app.get('/api/push/key', (req, res) => res.json({ key: getSetting('vapidPublic') || '' }));
+
+app.post('/api/push/device', requireAuth, async (req, res, next) => {
+  try {
+    const token = clampStr(req.body.token, 400);
+    if (!token) return res.status(400).json({ error: 'مفيش توكن' });
+    await data.pushDeviceSave({ token, userId: req.user.id, platform: clampStr(req.body.platform, 20) || 'web' });
+    res.json({ ok: true });
+  } catch (e) { next(e); }
+});
+
+app.post('/api/push/subscribe', requireAuth, async (req, res, next) => {
+  try {
+    const sub = req.body.subscription || req.body;
+    const endpoint = clampStr(sub.endpoint, 600);
+    const keys = sub.keys || {};
+    if (!endpoint || !keys.p256dh || !keys.auth) return res.status(400).json({ error: 'اشتراك غير مكتمل' });
+    await data.pushSubSave({ userId: req.user.id, endpoint, p256dh: clampStr(keys.p256dh, 200), auth: clampStr(keys.auth, 100) });
+    res.json({ ok: true });
+  } catch (e) { next(e); }
+});
+
+app.get('/api/admin/log', requireAuth, requireAdmin, async (req, res, next) => {
+  try {
+    res.json({ log: await data.adminLogList(200) });
+  } catch (e) { next(e); }
+});
+
 /* ---------------- boot ---------------- */
 app.use(express.static(path.join(ROOT, 'public')));
 
