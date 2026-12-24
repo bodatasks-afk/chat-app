@@ -156,7 +156,7 @@ async function chatsFor(userId) {
 
 // ---------------------------------------------------------------- messages ---
 
-const MESSAGE_COLUMNS = 'id,conversation_id,sender_id,body,media_path,created_at,deleted,reply_to,edited_at,forwarded,kind,duration_ms';
+const MESSAGE_COLUMNS = 'id,conversation_id,sender_id,body,media_path,created_at,deleted,reply_to,edited_at,forwarded,kind,duration_ms,read_at,delivered_at,delivered_to';
 
 function shapeMessage(row) {
   return {
@@ -172,6 +172,11 @@ function shapeMessage(row) {
     edited_at: row.edited_at ? Date.parse(row.edited_at) : null,
     forwarded: row.forwarded,
     duration: row.duration_ms,
+    // The app's own receipt fields: a map of member id -> time for read and
+    // delivered, plus the plain delivered_to list.
+    read_at: row.read_at || {},
+    delivered_at: row.delivered_at || {},
+    delivered_to: row.delivered_to || [],
   };
 }
 

@@ -100,6 +100,19 @@ async function blockedEither(a, b) {
   return (await data.isBlocked(a, b)) || (await data.isBlocked(b, a));
 }
 
+/** Sent / delivered / read for one message, from its per-member receipts. */
+function receiptStatus(row) {
+  const sender = row.sender_id;
+  const readAt = row.read_at || {};
+  const deliveredAt = row.delivered_at || {};
+  const deliveredTo = Array.isArray(row.delivered_to) ? row.delivered_to : [];
+  const othersRead = Object.keys(readAt).some((k) => k && k !== sender);
+  if (othersRead) return 'read';
+  const othersGot = Object.keys(deliveredAt).some((k) => k && k !== sender) ||
+    deliveredTo.some((k) => k && k !== sender);
+  return othersGot ? 'delivered' : 'sent';
+}
+
 async function messageOut(row) {
   if (!row) return null;
   const sender = row.sender_id ? await getUser(row.sender_id) : null;
@@ -134,6 +147,9 @@ async function messageOut(row) {
     sender: sender ? userPublic(sender) : { id: 0, name: 'النظام', avatar: null },
     createdAt: row.created_at,
     editedAt: row.edited_at || null,
+    // Sent, delivered, read — the same three states the app draws, taken from
+    // the per-member watermarks the database keeps for both surfaces.
+    status: receiptStatus(row),
   };
 }
 
@@ -507,6 +523,11 @@ app.post('/api/chats/:id/read', requireAuth, async (req, res, next) => {
     if (!(await isMember(chatId, req.user.id))) return res.status(403).json({ error: 'مش عضو' });
     await data.markRead(chatId, req.user.id);
     await data.markMessagesRead(chatId, req.user.id).catch(() => {});
+    // The sender's ticks move to "read" without a refresh.
+    const at = Date.now();
+    for (const uid of await memberIds(chatId)) {
+      if (uid !== req.user.id) emitTo([uid], { type: 'receipts', chatId, userId: req.user.id, at });
+    }
     res.json({ ok: true });
   } catch (e) { next(e); }
 });

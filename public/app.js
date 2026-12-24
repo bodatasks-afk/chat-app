@@ -1156,6 +1156,19 @@
         renderMessages();
         if (S.gvGame === m.game.id) openGame(m.game.id);
       }
+    } else if (m.type === 'receipts') {
+      // Someone read the chat: my own messages up to that moment are read now,
+      // without waiting for a refresh.
+      if (S.chat && m.chatId === S.chat.id) {
+        var changed = false;
+        S.messages.forEach(function (x) {
+          var mine = x.sender && S.me && x.sender.id === S.me.id;
+          if (mine && !x.deleted && x.createdAt <= m.at && x.status !== 'read') {
+            x.status = 'read'; changed = true;
+          }
+        });
+        if (changed) renderMessages();
+      }
     } else if (m.type === 'message-update') {
       var i = S.messages.findIndex(function (x) { return x.id === m.message.id; });
       if (i > -1) { S.messages[i] = m.message; renderMessages(); }
