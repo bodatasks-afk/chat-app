@@ -515,13 +515,10 @@ async function notifyUser(uid, chatId, msg, chat) {
   if (m && (m.muted || m.notify_tone === 'none')) return;
   const chatView = await chatForUser(chatId, uid);
   emitTo([uid], { type: 'notify', chat: chatView, message: msg });
-  if (online.has(uid)) return;
-  await data.notify(uid, {
-    type: 'message',
-    conversationId: chatId,
-    messageId: msg.id,
-    title: chat.type === 'group' ? (chat.title || 'جروب') : msg.sender.name,
-  });
+  // The stored notification and the push are written by the database's own
+  // trigger on messages (messages_notify -> notifications_push), which fires for
+  // every message whatever surface wrote it. Inserting one here as well gave the
+  // recipient two rows and two pushes for one message.
 }
 
 
