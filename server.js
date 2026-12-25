@@ -2136,6 +2136,19 @@ app.get('/manifest.webmanifest', (req, res) => {
   });
 });
 
+/* ---------------- links that open the app ---------------- */
+// Android reads this file to hand our https links straight to the app instead
+// of the browser. express.static skips dot-folders, so it is served by hand.
+app.get('/.well-known/assetlinks.json', (req, res) => {
+  res.type('application/json').sendFile(path.join(ROOT, 'public', '.well-known', 'assetlinks.json'));
+});
+
+// A shared link: the page offers to open the app, and to install it when the
+// app is not on the phone. The link keeps working for people who never install.
+for (const prefix of ['post', 'u', 'q', 'chat', 'channel']) {
+  app.get(`/${prefix}/:id`, (req, res) => res.sendFile(path.join(ROOT, 'public', 'open.html')));
+}
+
 /* ---------------- boot ---------------- */
 app.use(express.static(path.join(ROOT, 'public')));
 

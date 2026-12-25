@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>لمّة — افتح الرابط في التطبيق</title>
+<meta name="theme-color" content="#C81E4F">
+<style>
+  :root { --ink:#1F1118; --body:#5B4550; --brand:#C81E4F; --tint:#F9E1EC; }
+  * { box-sizing:border-box; }
+  html,body { margin:0; height:100%; }
+  body {
+    font-family: system-ui, -apple-system, "Segoe UI", Tahoma, sans-serif;
+    background: linear-gradient(160deg,#FFF7FA 0%,#FDF1F5 55%,#FBE7EE 100%);
+    color: var(--ink);
+    display:flex; align-items:center; justify-content:center;
+    padding:24px;
+  }
+  .card {
+    width:100%; max-width:420px; background:#fff; border-radius:26px; padding:28px 22px;
+    box-shadow:0 18px 50px rgba(200,30,79,.13); border:1px solid #F3D5DD; text-align:center;
+  }
+  .logo {
+    width:64px; height:64px; margin:0 auto 14px; border-radius:20px;
+    background:linear-gradient(135deg,#C81E4F,#9F1239); color:#fff;
+    display:flex; align-items:center; justify-content:center; font-size:30px; font-weight:900;
+  }
+  h1 { font-size:20px; margin:0 0 8px; }
+  p { color:var(--body); font-size:15px; line-height:1.6; margin:0 0 20px; }
+  .btn {
+    display:block; width:100%; padding:15px 18px; border-radius:16px; font-size:16px;
+    font-weight:800; text-decoration:none; margin-bottom:10px;
+  }
+  .primary { background:var(--brand); color:#fff; }
+  .ghost { background:var(--tint); color:var(--brand); }
+  .hint { font-size:13px; color:#8A7A82; margin:14px 0 0; }
+  .who { font-size:13px; color:#8A7A82; margin:0 0 14px; word-break:break-all; }
+</style>
+</head>
+<body>
+  <div class="card">
+    <div class="logo">ل</div>
+    <h1 id="title">افتح الرابط في تطبيق لمّة</h1>
+    <p id="line">لو التطبيق متسطّب على الموبايل، دوس تحت وهيفتح على طول. لو مش متسطّب، نزّله الأول.</p>
+    <p class="who" id="who"></p>
+    <a class="btn primary" id="open" href="#">افتح في التطبيق</a>
+    <a class="btn ghost" id="get" href="https://uedzoanrpdfmxvivueas.supabase.co/storage/v1/object/public/releases/lamma-arm64.apk">نزّل التطبيق (APK)</a>
+    <p class="hint">لو مش عارف تنزّله، اطلب من صاحب اللينك يبعتهولك.</p>
+  </div>
+<script>
+  (function () {
+    // The app link this page was reached with, e.g. /post/<id>.
+    var path = location.pathname.replace(/^\//, '');
+    if (location.search) path += location.search;
+    var deep = 'lamma://' + path;
+    document.getElementById('open').href = deep;
+    var who = document.getElementById('who');
+    if (path) who.textContent = 'الرابط: ' + path;
+
+    // Try the app once on load. If nothing takes over, the page stays as it is
+    // and the buttons are still there.
+    var tried = false;
+    function tryOpen() {
+      if (tried) return;
+      tried = true;
+      var t = Date.now();
+      location.href = deep;
+      setTimeout(function () {
+        if (Date.now() - t < 2200 && !document.hidden) {
+          document.getElementById('line').textContent =
+            'مفيش تطبيق مسطّب على الجهاز ده، أو المتصفح منعه. نزّل التطبيق من الزرار اللي تحت.';
+        }
+      }, 1600);
+    }
+    if (/Android|iPhone|iPad/i.test(navigator.userAgent)) tryOpen();
+  })();
+</script>
+</body>
+</html>

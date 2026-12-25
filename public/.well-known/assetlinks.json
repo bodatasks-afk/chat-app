@@ -1,0 +1,12 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "com.chataa.app",
+      "sha256_cert_fingerprints": [
+        "EA:A5:B4:7F:73:06:2C:B8:72:43:3E:AE:E0:76:AB:61:CE:AB:67:F3:48:EB:34:6B:06:3F:E9:5E:26:23:D0:8C"
+      ]
+    }
+  }
+]
